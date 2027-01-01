@@ -54,14 +54,16 @@ console.log("話した声は Google に送られ、使った分の利用料が�
 console.log("/voices で声の一覧を出し、/voice 名前 で声を変えられます。/style 説明 で話し方も変えられます。");
 console.log("/ で始まる命令も使えます（/help で一覧）。Ctrl+C で終了します。");
 
-const details = (waitedMs: number, usage?: Usage) =>
-  `（${(waitedMs / 1000).toFixed(1)}秒で返事${usage ? `、入力 ${usage.input}、出力 ${usage.output} トークン` : ""}）`;
+/** Shows where the time goes before VOICEVOX speaks. */
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}秒`;
+const details = ({ waitedMs, steps, usage }: { waitedMs: number; steps?: { soundMs: number; wordsMs: number }; usage?: Usage }) =>
+  `（${seconds(waitedMs)}で返事${steps && waitedMs ? `、内訳 Gemini の声 ${seconds(steps.soundMs)} → 最初の言葉 ${seconds(steps.wordsMs)} → VOICEVOX の声 ${seconds(waitedMs)}` : ""}${usage ? `、入力 ${usage.input}、出力 ${usage.output} トークン` : ""}）`;
 
 function show(outcome: TalkOutcome) {
   switch (outcome.type) {
     case "answered":
       if (outcome.heard) console.log(`あなた（声）: ${outcome.heard}`);
-      console.log(`スタックチャン: ${outcome.reply} ${details(outcome.waitedMs, outcome.usage)}`);
+      console.log(`スタックチャン: ${outcome.reply} ${details(outcome)}`);
       if (outcome.voiceError) console.log(`! VOICEVOX で声を作れませんでした: ${outcome.voiceError}`);
       if (!outcome.voiced && speaker.settings.on) console.log(NO_VOICE);
       break;
@@ -81,8 +83,11 @@ function show(outcome: TalkOutcome) {
 }
 
 /** Gemini thinks, and VOICEVOX speaks. */
-const useVoicevox = ({ id, name }: VoicevoxStyle) =>
+function useVoicevox({ id, name }: VoicevoxStyle) {
+  // Without it, only the first words are late.
+  voicevox.prepare(id).catch(() => {});
   talk.changeVoice({ reader: voicevox.voice(id), tone: TONES[name] });
+}
 
 /** So that the new voice is heard at once. */
 function greet() {

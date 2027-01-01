@@ -17,6 +17,8 @@ export type TalkOutcome =
       usage?: Usage;
       /** From the end of the question to the first sound. */
       waitedMs: number;
+      /** With another voice: when Gemini's own voice, and the first words to read, were there. */
+      steps?: { soundMs: number; wordsMs: number };
       voiced: boolean;
       /** Why the other voice could not read it. */
       voiceError?: string;
@@ -51,6 +53,7 @@ export function createTalk(
   /** Reads the words of Gemini in place of its own voice. */
   let reader: Voice | null = null;
   let readChars = 0;
+  let steps = { soundMs: 0, wordsMs: 0 };
   let reading: Promise<unknown> = Promise.resolve();
   let readingStop = new AbortController();
   let voiceError: string | undefined;
@@ -60,6 +63,7 @@ export function createTalk(
     readingStop = new AbortController();
     reading = Promise.resolve();
     readChars = 0;
+    steps = { soundMs: 0, wordsMs: 0 };
     voiceError = undefined;
     reply = "";
     isShown = false;
@@ -93,19 +97,23 @@ export function createTalk(
     if (speech !== null) link.feedSpeech(speech, pcm);
   }
 
-  /** Reads each sentence as soon as it is complete, so that the first one starts early. */
+  /** Reads each sentence as soon as it is complete. The first part may end at a comma, to start early. */
   function readOn(voice: Voice, isComplete = false) {
     const rest = reply.slice(readChars);
-    const length = isComplete ? rest.length : (rest.match(/^.*[。！？!?]/s)?.[0].length ?? 0);
+    const length = isComplete ? rest.length : (rest.match(steps.wordsMs ? /^.*[。！？!?]/s : /^.*?[、。！？!?]+/s)?.[0].length ?? 0);
     const sentences = rest.slice(0, length);
     readChars += length;
     if (!/[\p{L}\p{N}]/u.test(sentences) || !settings.on) return;
+    steps.wordsMs ||= Date.now() - askedAt;
     const { signal } = readingStop;
     reading = reading.then(async () => {
       if (signal.aborted || voiceError) return;
       try {
-        const pcm = await voice.synthesize(sentences, signal);
-        if (!signal.aborted) play(pcm);
+        const sound = voice.stream?.(sentences, signal) ?? [await voice.synthesize(sentences, signal)];
+        for await (const pcm of sound) {
+          if (signal.aborted) return;
+          play(pcm);
+        }
       } catch (error) {
         voiceError = error instanceof Error ? error.message : String(error);
       }
@@ -114,7 +122,8 @@ export function createTalk(
 
   const gemini = createGemini(options, {
     onSound(pcm) {
-      if (!reader) play(pcm);
+      if (!reader) return play(pcm);
+      steps.soundMs ||= Date.now() - askedAt;
     },
     onWords(text) {
       reply += text;
@@ -133,7 +142,7 @@ export function createTalk(
       link.sendText(text);
       const report = () => {
         endSpeech();
-        onOutcome({ type: "answered", heard, reply: text, usage, waitedMs, voiced, voiceError });
+        onOutcome({ type: "answered", heard, reply: text, usage, waitedMs, steps: reader ? steps : undefined, voiced, voiceError });
       };
       if (!reader) return report();
       readOn(reader, true);

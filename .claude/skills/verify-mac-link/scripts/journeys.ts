@@ -362,6 +362,7 @@ export const journeys: Record<string, Journey> = {
         s.type("/voice ずんだもん");
         await s.expect("terminal", "声を VOICEVOX の ずんだもん（ノーマル） にしました");
         await s.expect("terminal", "スタックチャン: やあ。ずんだもんの声だよ", 10_000);
+        await s.expect("terminal", "→ VOICEVOX の声 ");
         await s.expect("screen", "sound: finished", 10_000);
         same("what VOICEVOX read", s.readings, ["やあ。", "ずんだもんの声だよ"]);
         if (!s.instructions.includes("なのだ")) throw new Error("Gemini was not told how ずんだもん talks");
