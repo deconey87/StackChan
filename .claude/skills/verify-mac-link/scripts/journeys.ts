@@ -373,6 +373,13 @@ export const journeys: Record<string, Journey> = {
         same("what VOICEVOX read", s.readings.length, 2);
         if (s.instructions.includes("なのだ")) throw new Error("Puck talks like ずんだもん");
       });
+      await check("gemini-voices", async () => {
+        s.type("/voices");
+        await s.expect("terminal", "  1. Cute: high pitch / A playful voice");
+        s.type("/voice 1");
+        await s.expect("terminal", "声を Gemini の Cute にしました");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
+      });
     },
   },
 };

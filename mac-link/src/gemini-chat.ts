@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { Usage } from "./brain";
 import { parseCommand } from "./commands";
 import { DEFAULT_GEMINI_MODEL, DEFAULT_STYLE } from "./gemini";
+import { createGeminiVoices, type GeminiVoice } from "./gemini-voices";
 import { createTalk, type TalkOutcome } from "./talk";
 import { NO_VOICE, runCommand, sendErrors, startFromEnv } from "./terminal";
 import { createVoicevox, DEFAULT_VOICEVOX_URL, type VoicevoxStyle } from "./voicevox";
@@ -19,6 +20,12 @@ const persona = await Bun.file(join(import.meta.dir, "../persona.md")).text();
 const voicevoxUrl = process.env.MAC_LINK_VOICEVOX_URL || DEFAULT_VOICEVOX_URL;
 const voicevox = createVoicevox(voicevoxUrl);
 const NO_ENGINE = `合成エンジンにつながりません。VOICEVOX を起動してください。起動していても ${voicevoxUrl}/docs がブラウザで開かないなら、合成エンジンが入っていません`;
+const geminiUrl = process.env.MAC_LINK_GEMINI_URL || undefined;
+const geminiVoices = createGeminiVoices({ apiKey, url: geminiUrl?.replace(/^ws/, "http") });
+/** How many voices are shown at a time. */
+const SHOWN_VOICES = 10;
+/** What /voices showed last, to be picked by number. */
+let candidates: GeminiVoice[] = [];
 /** Names from https://ai.google.dev/gemini-api/docs/speech-generation that sound lively. */
 const LIVELY = "Puck（陽気）、Laomedeia（陽気）、Fenrir（興奮ぎみ）、Leda（若々しい）、Zephyr（明るい）、Autonoe（明るい）、Sadachbia（いきいき）";
 /** Characters that are known for how they talk. */
@@ -43,7 +50,7 @@ const talk = createTalk(
     model,
     voice: geminiVoice,
     style,
-    url: process.env.MAC_LINK_GEMINI_URL,
+    url: geminiUrl,
   },
   speaker.settings,
   show,
@@ -51,7 +58,7 @@ const talk = createTalk(
 
 console.log(`StackChan の画面をタップして話すと、${model} が声で答えます。文字の入力でも話しかけられます。`);
 console.log("話した声は Google に送られ、使った分の利用料がかかることがあります。");
-console.log("/voices で声の一覧を出し、/voice 名前 で声を変えられます。/style 説明 で話し方も変えられます。");
+console.log("/voices で声の候補を出し、/voice 番号 か /voice 名前 で声を変えられます。/style 説明 で話し方も変えられます。");
 console.log("/ で始まる命令も使えます（/help で一覧）。Ctrl+C で終了します。");
 
 /** Shows where the time goes before VOICEVOX speaks. */
@@ -94,8 +101,21 @@ function greet() {
   talk.tell("声の出し方を変えたよ。今の声で、短く元気にあいさつして。");
 }
 
-async function listVoices() {
-  console.log(`Gemini の声（ほかの名前も使えます）: ${LIVELY}`);
+async function listGeminiVoices(words: string) {
+  try {
+    const found = await geminiVoices.find(words);
+    candidates = found.slice(0, SHOWN_VOICES);
+    if (!found.length) return console.log(`「${words}」に合う Gemini の声がありません。説明は英語なので、playful や child のような英語で探してください`);
+    console.log(`Gemini の声（${words ? `「${words}」に合う` : "高めの"} ${found.length} 種類から、可愛い声を表す言葉が多い順）:`);
+    for (const [index, { id, about }] of candidates.entries()) console.log(`  ${index + 1}. ${id}: ${about}`);
+    console.log("/voice 1 のように番号で試せます。/voices playful のように英語でも探せます。");
+  } catch (error) {
+    console.log(`! Gemini の声の一覧を取れませんでした: ${error instanceof Error ? error.message : error}`);
+    console.log(`名前で選べる声: ${LIVELY}`);
+  }
+}
+
+async function listVoicevoxVoices() {
   const characters = await voicevox.characters().catch(() => null);
   if (!characters) return console.log(`VOICEVOX の声: ${NO_ENGINE}`);
   console.log("VOICEVOX の声:");
@@ -103,9 +123,13 @@ async function listVoices() {
     if (styles.length) console.log(`  ${name}: ${styles.map((each) => each.name).join("、")}`);
 }
 
-async function changeVoice(name: string) {
-  const isGemini = /^[\x21-\x7e]+$/.test(name);
-  const found = await voicevox.find(name).catch(() => null);
+async function changeVoice(wanted: string) {
+  const isNumber = /^\d+$/.test(wanted);
+  const picked = isNumber ? candidates[Number(wanted) - 1] : undefined;
+  if (isNumber && !picked) return console.log("! その番号の声はありません。先に /voices で候補を出してください");
+  const name = picked?.id ?? wanted;
+  const isGemini = !!picked || /^[\x21-\x7e]+$/.test(name);
+  const found = picked ? null : await voicevox.find(name).catch(() => null);
   if (found) {
     useVoicevox(found);
     console.log(`声を VOICEVOX の ${found.label} にしました`);
@@ -134,7 +158,8 @@ if (wanted) {
 /** The commands that only this program has. */
 function runVoiceCommand(line: string): boolean {
   const [, name, value = ""] = line.trim().match(/^\/(\S+)\s*(.*)$/s) ?? [];
-  if (name === "voices") listVoices();
+  // The candidates come last, where they are not pushed off the screen.
+  if (name === "voices") (value ? Promise.resolve() : listVoicevoxVoices()).then(() => listGeminiVoices(value));
   else if (name === "voice" && value && value !== "on" && value !== "off") changeVoice(value);
   else if (name === "style" && value) {
     style = value;

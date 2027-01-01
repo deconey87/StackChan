@@ -35,7 +35,7 @@ async function* samplesOf(wav: AsyncIterable<Uint8Array>) {
 
 /** The voices of VOICEVOX, which has to run on this Mac. */
 export function createVoicevox(url = DEFAULT_VOICEVOX_URL) {
-  /** Engines before 0.26 make the whole sound at once. */
+  /** Older engines only make the whole sound at once. */
   let canStream = true;
 
   async function call(path: string, query: Record<string, string>, init: RequestInit = {}) {
