@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { parseCommand } from "../src/commands";
 import { DEVICE_PATH, parseFromDevice } from "../src/protocol";
 import { type LinkEvent, startLinkServer } from "../src/server";
 import { setLine } from "../src/setup";
@@ -56,10 +57,10 @@ async function connect(url: string) {
   return { ws, messages, closed, send };
 }
 
-async function connectReady(url: string) {
+async function connectReady(url: string, v = 2) {
   const device = await connect(url);
-  device.send({ type: "hello", v: 1 });
-  expect(await device.messages.next()).toEqual({ type: "hello", v: 1 });
+  device.send({ type: "hello", v });
+  expect(await device.messages.next()).toEqual({ type: "hello", v });
   return device;
 }
 
@@ -69,11 +70,11 @@ test("text reaches the device and its ack and tap come back", async () => {
   const device = await connectReady(url);
   expect(await events.next()).toEqual({ type: "connected" });
 
-  expect(link.sendText(" こんにちは ")).toEqual({ ok: true, id: 1 });
+  expect(link.sendText(" こんに\nちは ")).toEqual({ ok: true, id: 1 });
   expect(await device.messages.next()).toEqual({
     type: "text",
     id: 1,
-    text: "こんにちは",
+    text: "こんに ちは",
   });
   device.send({ type: "ack", id: 1 });
   expect(await events.next()).toEqual({ type: "ack", id: 1 });
@@ -107,7 +108,7 @@ test("broken messages are ignored and the link survives", async () => {
 test("another protocol version is closed", async () => {
   const { url } = start();
   const device = await connect(url);
-  device.send({ type: "hello", v: 2 });
+  device.send({ type: "hello", v: 3 });
   expect(await device.closed).toBe(1002);
 });
 
@@ -129,6 +130,45 @@ test("empty and long texts are not sent", () => {
     ok: false,
     reason: "too-long",
   });
+});
+
+test("face, head and stop reach the device", async () => {
+  const { link, url } = start();
+  const device = await connectReady(url);
+  link.setFace("happy");
+  link.look({ yaw: -45, pitch: 45 });
+  link.stopHead();
+  expect(await device.messages.next()).toEqual({ type: "face", id: 1, emotion: "happy" });
+  expect(await device.messages.next()).toEqual({ type: "head", id: 2, yaw: -45, pitch: 45 });
+  expect(await device.messages.next()).toEqual({ type: "stop", id: 3 });
+});
+
+test("unsafe head angles are not sent", async () => {
+  const { link, url } = start();
+  await connectReady(url);
+  for (const [yaw, pitch] of [[46, 0], [-46, 0], [0, -1], [0, 46], [Number.NaN, 0], [0, Infinity], [1.5, 0]])
+    expect(link.look({ yaw: yaw as number, pitch: pitch as number })).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+});
+
+test("version 1 firmware gets texts only", async () => {
+  const { link, url } = start();
+  const device = await connectReady(url, 1);
+  expect(link.setFace("sad")).toEqual({ ok: false, reason: "old-firmware" });
+  expect(link.sendText("hi").ok).toBe(true);
+  expect(await device.messages.next()).toMatchObject({ type: "text", text: "hi" });
+});
+
+test("parseCommand reads lines typed in the terminal", () => {
+  expect(parseCommand(" こんにちは ")).toEqual({ type: "text", text: "こんにちは" });
+  expect(parseCommand("/Happy")).toEqual({ type: "face", emotion: "happy" });
+  expect(parseCommand("/look left")).toEqual({ type: "look", pose: { yaw: -30, pitch: 0 } });
+  expect(parseCommand("/look  -10 5")).toEqual({ type: "look", pose: { yaw: -10, pitch: 5 } });
+  expect(parseCommand("/stop")).toEqual({ type: "stop" });
+  for (const line of ["/", "/x", "/look", "/look down", "/look 1", "/look 1.5 2", "/look a b", "/look toString", "/happy now"])
+    expect(parseCommand(line).type).toBe("invalid");
 });
 
 // The firmware builds this request by hand, without a port in Host.

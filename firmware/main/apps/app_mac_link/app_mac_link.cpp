@@ -10,10 +10,12 @@
 #include <assets/assets.h>
 #include <apps/common/common.h>
 #include <assets.h>
+#include <algorithm>
 
 using namespace mooncake;
 using namespace mac_link;
 using namespace uitk::lvgl_cpp;
+using namespace stackchan;
 
 LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 
@@ -22,6 +24,10 @@ static constexpr int _app_index = 8;
 
 static constexpr uint32_t _color_light = 0x4FC3D9;
 static constexpr uint32_t _color_dark  = 0x123C45;
+
+// The firmware calls 150 of 1000 a natural speed. The Mac cannot change it.
+static constexpr int _head_speed                 = 150;
+static constexpr uint32_t _head_min_interval_ms = 200;
 
 // The fonts in the assets partition cover Japanese, the built-in one does not.
 // Its name depends on the release that wrote the partition.
@@ -91,8 +97,13 @@ void AppMacLink::onOpen()
 {
     mclog::tagInfo(getAppInfo().name, "on open");
 
-    _client              = std::make_unique<MacLinkClient>();
-    _shown_text_revision = 0;
+    _client                 = std::make_unique<MacLinkClient>();
+    _shown_text_revision    = 0;
+    _shown_emotion_revision = 0;
+    _done_head_revision     = 0;
+    _last_move_tick         = 0;
+    _speech_duration_ms     = 0;
+    _speaking_modifier_id   = -1;
 
     {
         LvglLockGuard lock;
@@ -112,12 +123,23 @@ void AppMacLink::onRunning()
     LvglLockGuard lock;
 
     if (snapshot.state != _shown_state) {
+        if (_shown_state == LinkState::Connected) {
+            GetStackChan().motion().stop();
+        }
         show_state(snapshot.state);
     }
     if (snapshot.text_revision != _shown_text_revision) {
         _shown_text_revision = snapshot.text_revision;
-        _text->setText(snapshot.text);
+        show_speech(snapshot.text);
     }
+    update_speech();
+    if (snapshot.emotion_revision != _shown_emotion_revision) {
+        _shown_emotion_revision = snapshot.emotion_revision;
+        show_emotion(snapshot.emotion);
+    }
+    update_head(snapshot);
+
+    GetStackChan().update();
 
     view::update_home_indicator();
     view::update_status_bar();
@@ -132,11 +154,11 @@ void AppMacLink::onClose()
 
         view::destroy_home_indicator();
         view::destroy_status_bar();
-        _text.reset();
+        // The servos follow small steps sent by update(), so the head stops here.
+        GetStackChan().clearModifiers();
         _status.reset();
-        _title.reset();
         _tap_area.reset();
-        _panel.reset();
+        GetStackChan().resetAvatar();
         _text_font.reset();
     }
 
@@ -147,17 +169,14 @@ void AppMacLink::onClose()
 
 void AppMacLink::build_view()
 {
-    _panel = std::make_unique<Container>(lv_screen_active());
-    _panel->setSize(320, 240);
-    _panel->align(LV_ALIGN_CENTER, 0, 0);
-    _panel->setRadius(0);
-    _panel->setBorderWidth(0);
-    _panel->setPadding(0, 0, 0, 0);
-    _panel->setBgColor(lv_color_hex(_color_dark));
-    _panel->removeFlag(LV_OBJ_FLAG_SCROLLABLE);
+    _text_font = load_text_font();
+
+    auto avatar = std::make_unique<avatar::DefaultAvatar>();
+    avatar->init(lv_screen_active(), _text_font->font());
+    auto* panel = avatar->getPanel()->get();
 
     // Leaves the edges to the home and status bar swipes
-    _tap_area = std::make_unique<Container>(_panel->get());
+    _tap_area = std::make_unique<Container>(panel);
     _tap_area->setSize(320, 196);
     _tap_area->align(LV_ALIGN_CENTER, 0, 0);
     _tap_area->setRadius(0);
@@ -167,27 +186,16 @@ void AppMacLink::build_view()
     _tap_area->removeFlag(LV_OBJ_FLAG_SCROLLABLE);
     _tap_area->onClick().connect([this]() { _client->tap(); });
 
-    _title = std::make_unique<Label>(_tap_area->get());
-    _title->setTextFont(&MontserratSemiBold26);
-    _title->setTextColor(lv_color_hex(_color_light));
-    _title->align(LV_ALIGN_TOP_MID, 0, 4);
-    _title->setText("Mac.Link");
-
-    _status = std::make_unique<Label>(_tap_area->get());
+    _status = std::make_unique<Label>(panel);
     _status->setTextFont(&lv_font_montserrat_16);
-    _status->align(LV_ALIGN_TOP_MID, 0, 38);
-
-    _text_font = load_text_font();
-    _text      = std::make_unique<Label>(_tap_area->get());
-    _text->setTextFont(_text_font->font());
-    _text->setTextColor(lv_color_hex(0xFFFFFF));
-    _text->setTextAlign(LV_TEXT_ALIGN_CENTER);
-    _text->setLongMode(LV_LABEL_LONG_MODE_DOTS);
-    _text->setSize(296, 128);
-    _text->align(LV_ALIGN_TOP_MID, 0, 66);
-    _text->setText("");
-
+    _status->align(LV_ALIGN_TOP_MID, 0, 6);
     show_state(LinkState::WifiConnecting);
+
+    // No idle motion: the head moves only when the Mac asks.
+    auto& stackchan = GetStackChan();
+    stackchan.attachAvatar(std::move(avatar));
+    stackchan.addModifier(std::make_unique<BreathModifier>());
+    _blink_modifier_id = stackchan.addModifier(std::make_unique<BlinkModifier>());
 }
 
 void AppMacLink::show_state(LinkState state)
@@ -195,4 +203,66 @@ void AppMacLink::show_state(LinkState state)
     _shown_state = state;
     _status->setTextColor(lv_color_hex(state_color(state)));
     _status->setText(state_text(state));
+}
+
+void AppMacLink::show_speech(const std::string& text)
+{
+    // UTF-8 continuation bytes do not start a character.
+    const auto chars = static_cast<uint32_t>(
+        std::count_if(text.begin(), text.end(), [](char c) { return (c & 0xC0) != 0x80; }));
+
+    auto& stackchan = GetStackChan();
+    stackchan.avatar().setSpeech(text);
+    _speech_start_tick = GetHAL().millis();
+    // Long texts scroll through the bubble, which takes up to 10 seconds.
+    _speech_duration_ms = 6000 + chars * 200;
+
+    // The mouth only. The head belongs to the Mac.
+    stackchan.removeModifier(_speaking_modifier_id);
+    _speaking_modifier_id =
+        stackchan.addModifier(std::make_unique<SpeakingModifier>(600 + chars * 120, 180, false));
+}
+
+void AppMacLink::update_speech()
+{
+    if (_speech_duration_ms != 0 && GetHAL().millis() - _speech_start_tick >= _speech_duration_ms) {
+        _speech_duration_ms = 0;
+        GetStackChan().avatar().clearSpeech();
+    }
+}
+
+void AppMacLink::show_emotion(avatar::Emotion emotion)
+{
+    auto& stackchan = GetStackChan();
+    stackchan.avatar().setEmotion(emotion);
+    // Otherwise a blink in progress would restore the eyes of the last emotion.
+    if (auto* blink = static_cast<BlinkModifier*>(stackchan.getModifier(_blink_modifier_id))) {
+        blink->resyncEyeWeights();
+    }
+}
+
+void AppMacLink::update_head(const Snapshot& snapshot)
+{
+    if (snapshot.head_revision == _done_head_revision) {
+        return;
+    }
+    // A command that was not carried out before the link ended is dropped.
+    if (snapshot.state != LinkState::Connected) {
+        _done_head_revision = snapshot.head_revision;
+        return;
+    }
+
+    auto& motion = GetStackChan().motion();
+    if (snapshot.head.stop) {
+        motion.stop();
+    } else {
+        // Every new target restarts the move, so commands in quick succession are
+        // thinned out. The latest one is carried out.
+        if (GetHAL().millis() - _last_move_tick < _head_min_interval_ms) {
+            return;
+        }
+        _last_move_tick = GetHAL().millis();
+        motion.moveWithSpeed(snapshot.head.yaw * 10, snapshot.head.pitch * 10, _head_speed);
+    }
+    _done_head_revision = snapshot.head_revision;
 }

@@ -5,8 +5,25 @@
  */
 #include "mac_link_protocol.h"
 #include <ArduinoJson.hpp>
+#include <algorithm>
 
 namespace mac_link {
+
+using stackchan::avatar::Emotion;
+
+static std::optional<Emotion> parse_emotion(std::string_view name)
+{
+    static constexpr std::pair<std::string_view, Emotion> emotions[] = {
+        {"neutral", Emotion::Neutral}, {"happy", Emotion::Happy}, {"angry", Emotion::Angry},
+        {"sad", Emotion::Sad},         {"doubt", Emotion::Doubt}, {"sleepy", Emotion::Sleepy},
+    };
+    for (const auto& [key, emotion] : emotions) {
+        if (key == name) {
+            return emotion;
+        }
+    }
+    return std::nullopt;
+}
 
 std::optional<Message> parse_message(std::string_view raw)
 {
@@ -25,17 +42,41 @@ std::optional<Message> parse_message(std::string_view raw)
         message.version = doc["v"].as<uint32_t>();
         return message;
     }
-    if (type == "text" && doc["id"].is<uint32_t>() && doc["text"].is<const char*>()) {
+    if (type == "pong") {
+        message.type = Message::Type::Pong;
+        return message;
+    }
+
+    if (!doc["id"].is<uint32_t>()) {
+        return std::nullopt;
+    }
+    message.id = doc["id"].as<uint32_t>();
+    if (type == "text" && doc["text"].is<const char*>()) {
         message.type = Message::Type::Text;
-        message.id   = doc["id"].as<uint32_t>();
         message.text = doc["text"].as<const char*>();
         if (message.text.empty() || message.text.size() > MaxTextBytes) {
             return std::nullopt;
         }
         return message;
     }
-    if (type == "pong") {
-        message.type = Message::Type::Pong;
+    if (type == "face") {
+        const auto emotion = parse_emotion(doc["emotion"] | "");
+        if (!emotion) {
+            return std::nullopt;
+        }
+        message.type    = Message::Type::Face;
+        message.emotion = *emotion;
+        return message;
+    }
+    // Only integers, so NaN, infinity and fractions never reach the servos.
+    if (type == "head" && doc["yaw"].is<int>() && doc["pitch"].is<int>()) {
+        message.type  = Message::Type::Head;
+        message.yaw   = std::clamp(doc["yaw"].as<int>(), -MaxYaw, MaxYaw);
+        message.pitch = std::clamp(doc["pitch"].as<int>(), MinPitch, MaxPitch);
+        return message;
+    }
+    if (type == "stop") {
+        message.type = Message::Type::Stop;
         return message;
     }
     return std::nullopt;

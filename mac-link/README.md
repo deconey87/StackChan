@@ -1,6 +1,6 @@
 # mac-link
 
-StackChan の Mac.Link アプリとつながる、Mac 側の小さなサーバーです。Mac から文字を送って StackChan の画面に出し、画面のタップを Mac で受け取ります。
+StackChan の Mac.Link アプリとつながる、Mac 側の小さなサーバーです。Mac から文字を送って吹き出しに出し、表情と首の向きを変えます。画面のタップは Mac で受け取ります。
 
 ## 使い方
 
@@ -29,7 +29,20 @@ bun run setup
 bun run start
 ```
 
-StackChan で Mac.Link を開くとつながります。ターミナルに文字を入力して Enter を押すと、StackChan の画面に出ます（100文字まで）。
+StackChan で Mac.Link を開くとつながります。ターミナルに次のどれかを入力して Enter を押します。
+
+| 入力 | 動き |
+|---|---|
+| `こんにちは` | 吹き出しに出す（100文字まで。長い文字は横に流れ、しばらくすると消える） |
+| `/happy` `/angry` `/sad` `/doubt` `/sleepy` `/neutral` | 表情を変える |
+| `/look left` `/look right` `/look up` `/look center` | 首を向ける。左右は StackChan から見た向き |
+| `/look -10 5` | 首を角度で向ける。左右は-45〜45（マイナスが左）、上下は0〜45の整数 |
+| `/stop` | 首をその場で止める |
+| `/help` | 命令の一覧を出す |
+
+首の角度は本体側でも同じ範囲に制限し、速さは本体側で固定しています。接続が切れたときと Mac.Link を閉じたときは、首を止めます。
+
+プログラムから使うときは、`src/server.ts` の `startLinkServer` が返す `sendText`、`setFace`、`look`、`stopHead` を呼びます。
 
 ## つながらないとき
 
@@ -42,13 +55,18 @@ WebSocket のテキストフレームに JSON を1つずつ載せます。接続
 
 | 向き | メッセージ | 意味 |
 |---|---|---|
-| StackChan → Mac | `{"type":"hello","v":1}` | 接続直後の挨拶。`v` は仕様の版 |
-| Mac → StackChan | `{"type":"hello","v":1}` | 受け入れ。ここで「接続済み」になる |
-| Mac → StackChan | `{"type":"text","id":1,"text":"…"}` | 画面に出す文字 |
-| StackChan → Mac | `{"type":"ack","id":1}` | 文字を受け取った |
+| StackChan → Mac | `{"type":"hello","v":2}` | 接続直後の挨拶。`v` は仕様の版 |
+| Mac → StackChan | `{"type":"hello","v":2}` | 受け入れ。同じ版を返す。ここで「接続済み」になる |
+| Mac → StackChan | `{"type":"text","id":1,"text":"…"}` | 吹き出しに出す文字 |
+| Mac → StackChan | `{"type":"face","id":2,"emotion":"happy"}` | 表情 |
+| Mac → StackChan | `{"type":"head","id":3,"yaw":-30,"pitch":0}` | 首の向き（度） |
+| Mac → StackChan | `{"type":"stop","id":4}` | 首を止める |
+| StackChan → Mac | `{"type":"ack","id":1}` | 文字や命令を受け取った（動き終わったことは示さない） |
 | StackChan → Mac | `{"type":"tap","count":1}` | 画面がタップされた。`count` はアプリを開いてからの回数 |
 | StackChan → Mac | `{"type":"ping"}` | 5秒ごとの生存確認 |
 | Mac → StackChan | `{"type":"pong"}` | 生存確認への返事 |
+
+版2で `face`、`head`、`stop` を加えました。版1の本体には文字だけを送れます。版2の本体は、版1のサーバーにはつながりません。
 
 知らない種類や壊れたデータは、どちらの側も無視します。つながる StackChan は1台だけで、新しい接続が来ると古い接続を閉じます。
 

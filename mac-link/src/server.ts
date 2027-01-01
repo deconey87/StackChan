@@ -2,7 +2,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import {
   DEVICE_PATH,
+  EMOTIONS,
+  type Emotion,
+  HEAD_LIMITS,
+  type HeadPose,
   MAX_TEXT_CHARS,
+  MIN_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
   parseFromDevice,
   type ToDevice,
@@ -17,7 +22,14 @@ export type LinkEvent =
 
 export type SendResult =
   | { ok: true; id: number }
-  | { ok: false; reason: "not-connected" | "empty" | "too-long" };
+  | { ok: false; reason: SendError };
+
+export type SendError =
+  | "not-connected"
+  | "empty"
+  | "too-long"
+  | "invalid"
+  | "old-firmware";
 
 export type LinkServerOptions = {
   token: string;
@@ -26,7 +38,13 @@ export type LinkServerOptions = {
   onEvent?: (event: LinkEvent) => void;
 };
 
-type Session = { ready: boolean };
+/** The version agreed in hello, 0 before it. */
+type Session = { version: number };
+type Command =
+  | { type: "text"; text: string }
+  | { type: "face"; emotion: Emotion }
+  | ({ type: "head" } & HeadPose)
+  | { type: "stop" };
 type Socket = ServerWebSocket<Session>;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -41,6 +59,15 @@ export function startLinkServer(options: LinkServerOptions) {
   const send = (ws: Socket, message: ToDevice) =>
     ws.send(JSON.stringify(message));
 
+  function command(message: Command): SendResult {
+    if (!device) return { ok: false, reason: "not-connected" };
+    if (message.type !== "text" && device.data.version < 2)
+      return { ok: false, reason: "old-firmware" };
+    const id = nextId++;
+    send(device, { ...message, id });
+    return { ok: true, id };
+  }
+
   const server = Bun.serve<Session>({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port,
@@ -50,7 +77,7 @@ export function startLinkServer(options: LinkServerOptions) {
       const given = digest(request.headers.get("authorization") ?? "");
       if (!timingSafeEqual(given, expected))
         return new Response("Unauthorized", { status: 401 });
-      if (server.upgrade(request, { data: { ready: false } })) return;
+      if (server.upgrade(request, { data: { version: 0 } })) return;
       return new Response("WebSocket required", { status: 426 });
     },
     websocket: {
@@ -64,18 +91,18 @@ export function startLinkServer(options: LinkServerOptions) {
           return;
         }
         if (message.type === "hello") {
-          if (message.v !== PROTOCOL_VERSION) {
+          if (message.v < MIN_PROTOCOL_VERSION || message.v > PROTOCOL_VERSION) {
             emit({ type: "ignored", reason: `protocol version ${message.v}` });
             ws.close(1002, "unsupported version");
             return;
           }
-          if (ws.data.ready) return;
-          ws.data.ready = true;
+          if (ws.data.version) return;
+          ws.data.version = message.v;
           // A rebooted device can return before its old link times out.
           const previous = device;
           device = ws;
           previous?.close(1000, "replaced");
-          send(ws, { type: "hello", v: PROTOCOL_VERSION });
+          send(ws, { type: "hello", v: message.v });
           emit({ type: "connected" });
           return;
         }
@@ -94,15 +121,29 @@ export function startLinkServer(options: LinkServerOptions) {
   return {
     port: server.port,
     sendText(text: string): SendResult {
-      const trimmed = text.trim();
+      // The speech bubble has one line.
+      const trimmed = text.replace(/\s+/g, " ").trim();
       if (!trimmed) return { ok: false, reason: "empty" };
       if ([...trimmed].length > MAX_TEXT_CHARS)
         return { ok: false, reason: "too-long" };
-      if (!device) return { ok: false, reason: "not-connected" };
-      const id = nextId++;
-      send(device, { type: "text", id, text: trimmed });
-      return { ok: true, id };
+      return command({ type: "text", text: trimmed });
     },
+    setFace(emotion: Emotion): SendResult {
+      if (!EMOTIONS.includes(emotion)) return { ok: false, reason: "invalid" };
+      return command({ type: "face", emotion });
+    },
+    look({ yaw, pitch }: HeadPose): SendResult {
+      const { maxYaw, minPitch, maxPitch } = HEAD_LIMITS;
+      const valid =
+        Number.isInteger(yaw) &&
+        Number.isInteger(pitch) &&
+        Math.abs(yaw) <= maxYaw &&
+        pitch >= minPitch &&
+        pitch <= maxPitch;
+      if (!valid) return { ok: false, reason: "invalid" };
+      return command({ type: "head", yaw, pitch });
+    },
+    stopHead: (): SendResult => command({ type: "stop" }),
     stop: () => server.stop(true),
   };
 }

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include <stackchan/avatar/avatar/elements/emotion.h>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -20,10 +21,21 @@ enum class LinkState {
     Failed,
 };
 
+struct HeadCommand {
+    bool stop = true;
+    int yaw   = 0;  // Degrees
+    int pitch = 0;  // Degrees
+};
+
+// Only the latest value of each kind is kept. A changed revision marks a new one.
 struct Snapshot {
     LinkState state = LinkState::WifiConnecting;
     std::string text;
     uint32_t text_revision = 0;
+    stackchan::avatar::Emotion emotion = stackchan::avatar::Emotion::Neutral;
+    uint32_t emotion_revision          = 0;
+    HeadCommand head;
+    uint32_t head_revision = 0;
 };
 
 /**

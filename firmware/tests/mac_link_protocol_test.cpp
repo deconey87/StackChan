@@ -29,14 +29,38 @@ std::string text_message(const std::string& text)
 
 int main()
 {
-    const auto hello = parse_message(R"({"type":"hello","v":1})");
-    expect(hello && hello->type == Message::Type::Hello && hello->version == 1, "hello");
+    const auto hello = parse_message(R"({"type":"hello","v":2})");
+    expect(hello && hello->type == Message::Type::Hello && hello->version == 2, "hello");
 
     const auto text = parse_message(text_message("こんにちは"));
     expect(text && text->type == Message::Type::Text && text->id == 7 && text->text == "こんにちは", "text");
 
     const auto pong = parse_message(R"({"type":"pong","extra":[1,2]})");
     expect(pong && pong->type == Message::Type::Pong, "pong");
+
+    const auto face = parse_message(R"({"type":"face","id":8,"emotion":"happy"})");
+    expect(face && face->type == Message::Type::Face && face->id == 8 &&
+               face->emotion == stackchan::avatar::Emotion::Happy,
+           "face");
+
+    const auto head = parse_message(R"({"type":"head","id":9,"yaw":-30,"pitch":20})");
+    expect(head && head->type == Message::Type::Head && head->yaw == -30 && head->pitch == 20, "head");
+    const auto low = parse_message(R"({"type":"head","id":9,"yaw":-9999,"pitch":-9999})");
+    expect(low && low->yaw == -MaxYaw && low->pitch == MinPitch, "head lower limits");
+    const auto high = parse_message(R"({"type":"head","id":9,"yaw":2147483647,"pitch":2147483647})");
+    expect(high && high->yaw == MaxYaw && high->pitch == MaxPitch, "head upper limits");
+
+    const auto stop = parse_message(R"({"type":"stop","id":10})");
+    expect(stop && stop->type == Message::Type::Stop && stop->id == 10, "stop");
+
+    for (const char* raw :
+         {R"({"type":"face","id":1})", R"({"type":"face","id":1,"emotion":"x"})", R"({"type":"face","emotion":"sad"})",
+          R"({"type":"head","id":1,"yaw":1})", R"({"type":"head","id":1,"yaw":"1","pitch":1})",
+          R"({"type":"head","id":1,"yaw":1.5,"pitch":1})", R"({"type":"head","id":1,"yaw":NaN,"pitch":1})",
+          R"({"type":"head","id":1,"yaw":1e99,"pitch":1})", R"({"type":"head","id":1,"yaw":9999999999,"pitch":1})",
+          R"({"type":"head","yaw":1,"pitch":1})", R"({"type":"stop"})"}) {
+        expect(!parse_message(raw), std::string("must be rejected: ") + raw);
+    }
 
     for (const char* raw : {"", "{", "null", "[]", "1", "{}", R"({"type":1})", R"({"type":"x"})", R"({"type":"hello"})",
                             R"({"type":"text","id":1})", R"({"type":"text","id":-1,"text":"a"})",
@@ -53,7 +77,7 @@ int main()
     const std::string buffer = R"({"type":"pong"}garbage)";
     expect(parse_message(std::string_view(buffer).substr(0, 15)).has_value(), "length is respected");
 
-    expect(make_hello() == R"({"type":"hello","v":1})", "make hello");
+    expect(make_hello() == R"({"type":"hello","v":2})", "make hello");
     expect(make_ack(3) == R"({"type":"ack","id":3})", "make ack");
     expect(make_tap(2) == R"({"type":"tap","count":2})", "make tap");
     expect(make_ping() == R"({"type":"ping"})", "make ping");

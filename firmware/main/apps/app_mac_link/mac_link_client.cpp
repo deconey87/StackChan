@@ -54,9 +54,14 @@ struct MacLinkClient::State {
     {
         last_receive = GetHAL().millis();
         std::lock_guard<std::mutex> lock(mutex);
-        if (binary || len > MaxMessageBytes || inbox.size() >= MaxPendingMessages) {
+        if (binary || len > MaxMessageBytes) {
             mclog::tagWarn(_tag, "drop message, size: {}", len);
             return;
+        }
+        // Drops the oldest, so that a stop behind a flood still arrives.
+        if (inbox.size() >= MaxPendingMessages) {
+            mclog::tagWarn(_tag, "too many messages, drop the oldest");
+            inbox.erase(inbox.begin());
         }
         inbox.emplace_back(data, len);
     }
@@ -72,6 +77,32 @@ struct MacLinkClient::State {
         const uint32_t start = GetHAL().millis();
         while (!stopping && GetHAL().millis() - start < ms) {
             vTaskDelay(pdMS_TO_TICKS(50));
+        }
+    }
+
+    void apply(const Message& message)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        switch (message.type) {
+            case Message::Type::Text:
+                snapshot.text = message.text;
+                snapshot.text_revision++;
+                break;
+            case Message::Type::Face:
+                snapshot.emotion = message.emotion;
+                snapshot.emotion_revision++;
+                break;
+            case Message::Type::Head:
+                snapshot.head = {false, message.yaw, message.pitch};
+                snapshot.head_revision++;
+                break;
+            case Message::Type::Stop:
+                snapshot.head = {};
+                snapshot.head_revision++;
+                break;
+            case Message::Type::Hello:
+            case Message::Type::Pong:
+                break;
         }
     }
 
@@ -173,13 +204,9 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
                 ready     = true;
                 sent_taps = taps;
                 set(LinkState::Connected);
-            } else if (message->type == Message::Type::Text && ready) {
-                {
-                    std::lock_guard<std::mutex> lock(mutex);
-                    snapshot.text = message->text;
-                    snapshot.text_revision++;
-                }
-                mclog::tagInfo(_tag, "text received, id: {}", message->id);
+            } else if (message->type != Message::Type::Pong && ready) {
+                apply(*message);
+                mclog::tagInfo(_tag, "command received, id: {}", message->id);
                 socket.Send(make_ack(message->id));
             }
         }

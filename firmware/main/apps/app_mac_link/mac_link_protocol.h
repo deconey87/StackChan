@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include <stackchan/avatar/avatar/elements/emotion.h>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -13,17 +14,26 @@
 // Messages between Mac.Link and the Mac. The Mac side is mac-link/src/protocol.ts.
 namespace mac_link {
 
-constexpr uint32_t ProtocolVersion = 1;
+constexpr uint32_t ProtocolVersion = 2;
 // 100 characters of up to 4 UTF-8 bytes.
 constexpr size_t MaxTextBytes    = 400;
 constexpr size_t MaxMessageBytes = 1024;
 
+// Degrees. Negative yaw is StackChan's own left, positive pitch is up. The
+// servos allow more, this is the range the firmware recommends for natural moves.
+constexpr int MaxYaw   = 45;
+constexpr int MinPitch = 0;
+constexpr int MaxPitch = 45;
+
 struct Message {
-    enum class Type { Hello, Text, Pong };
+    enum class Type { Hello, Text, Face, Head, Stop, Pong };
     Type type;
     uint32_t version = 0;  // Hello
-    uint32_t id      = 0;  // Text
+    uint32_t id      = 0;  // Text, Face, Head, Stop
     std::string text;      // Text
+    stackchan::avatar::Emotion emotion = stackchan::avatar::Emotion::Neutral;  // Face
+    int yaw   = 0;  // Head, already limited
+    int pitch = 0;  // Head, already limited
 };
 
 // Returns nothing for anything that is not a known, well-formed message.
