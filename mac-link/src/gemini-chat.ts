@@ -4,7 +4,7 @@ import { parseCommand } from "./commands";
 import { DEFAULT_GEMINI_MODEL, DEFAULT_STYLE } from "./gemini";
 import { createTalk, type TalkOutcome } from "./talk";
 import { NO_VOICE, runCommand, sendErrors, startFromEnv } from "./terminal";
-import { createVoicevox, type VoicevoxStyle } from "./voicevox";
+import { createVoicevox, DEFAULT_VOICEVOX_URL, type VoicevoxStyle } from "./voicevox";
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
@@ -16,7 +16,9 @@ if (!apiKey) {
 const model = process.env.MAC_LINK_GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
 const persona = await Bun.file(join(import.meta.dir, "../persona.md")).text();
 
-const voicevox = createVoicevox(process.env.MAC_LINK_VOICEVOX_URL || undefined);
+const voicevoxUrl = process.env.MAC_LINK_VOICEVOX_URL || DEFAULT_VOICEVOX_URL;
+const voicevox = createVoicevox(voicevoxUrl);
+const NO_ENGINE = `合成エンジンにつながりません。VOICEVOX を起動してください。起動していても ${voicevoxUrl}/docs がブラウザで開かないなら、合成エンジンが入っていません`;
 /** Names from https://ai.google.dev/gemini-api/docs/speech-generation that sound lively. */
 const LIVELY = "Puck（陽気）、Laomedeia（陽気）、Fenrir（興奮ぎみ）、Leda（若々しい）、Zephyr（明るい）、Autonoe（明るい）、Sadachbia（いきいき）";
 /** Characters that are known for how they talk. */
@@ -90,7 +92,7 @@ function greet() {
 async function listVoices() {
   console.log(`Gemini の声（ほかの名前も使えます）: ${LIVELY}`);
   const characters = await voicevox.characters().catch(() => null);
-  if (!characters) return console.log("VOICEVOX の声: VOICEVOX を起動すると使えます");
+  if (!characters) return console.log(`VOICEVOX の声: ${NO_ENGINE}`);
   console.log("VOICEVOX の声:");
   for (const { name, styles } of characters)
     if (styles.length) console.log(`  ${name}: ${styles.map((each) => each.name).join("、")}`);
@@ -107,7 +109,7 @@ async function changeVoice(name: string) {
     talk.changeVoice({ reader: null, voice: name, tone: undefined });
     console.log(`声を Gemini の ${name} にしました`);
   } else {
-    return console.log(`! 「${name}」という声が見つかりません。VOICEVOX を起動しているか確かめ、/voices で一覧を見てください`);
+    return console.log(`! 「${name}」という声が見つかりません。/voices で一覧を見てください`);
   }
   greet();
 }
@@ -120,7 +122,7 @@ if (wanted) {
   console.log(
     found
       ? `声は VOICEVOX の ${found.label} です`
-      : `! VOICEVOX の「${wanted}」が使えないので、Gemini の声で話します（VOICEVOX を起動していますか？）`,
+      : `! VOICEVOX の「${wanted}」が使えないので、Gemini の声で話します。/voices で状態を確かめられます`,
   );
 }
 

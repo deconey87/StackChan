@@ -133,7 +133,7 @@ bun run gemini
 
 ずんだもんの声のときは、口調も「〜なのだ」になります。ほかの声にすると `persona.md` の口調に戻ります。
 
-VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) を Mac に入れて起動しておきます（エンジンはアプリに入っています）。声を作る時間だけ、返事は遅くなります。声ごとに利用規約があります。
+VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) と、その合成エンジンを Mac に入れて起動しておきます。0.26 からは、エンジンを含まない版もあります。ブラウザで <http://127.0.0.1:50021/docs> が開けば、エンジンは動いています。声を作る時間だけ、返事は遅くなります。声ごとに利用規約があります。
 
 気に入った声は `.env` に書くと、次の起動から使います: `MAC_LINK_GEMINI_VOICE`、`MAC_LINK_GEMINI_STYLE`、`MAC_LINK_VOICEVOX_NAME`（例: `ずんだもん`）。
 
