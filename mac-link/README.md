@@ -149,3 +149,11 @@ bun test
 ```bash
 bun run check
 ```
+
+サーバーを実際に起動し、模擬の StackChan をつないで、文字、表情、首、声、会話をまとめて確かめることもできます。リポジトリの一番上で実行します。本体と Claude の利用料は使いません。
+
+```bash
+.claude/skills/verify-mac-link/scripts/control.ts run
+```
+
+確かめられる内容と記録の場所は、[手順書](../.claude/skills/verify-mac-link/SKILL.md)にあります。
