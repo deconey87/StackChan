@@ -265,6 +265,11 @@ export class Session {
     return this.gemini.questions;
   }
 
+  /** What Gemini was told about itself on the last connection. */
+  get instructions() {
+    return this.gemini.instructions();
+  }
+
   get readings() {
     return this.gemini.readings;
   }

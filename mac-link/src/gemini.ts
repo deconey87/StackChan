@@ -51,6 +51,8 @@ export type GeminiOptions = {
   voice?: string;
   /** How the voice should sound, in words. */
   style?: string;
+  /** How it talks, such as the endings of its sentences. */
+  tone?: string;
   url?: string;
   replyTimeoutMs?: number;
 };
@@ -103,7 +105,7 @@ export function createGemini(given: GeminiOptions, handlers: GeminiHandlers) {
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice } } },
         }),
       },
-      systemInstruction: { parts: [{ text: `${options.persona.trim()}\n\n${RULES}\n- 声の出し方: ${options.style ?? DEFAULT_STYLE}` }] },
+      systemInstruction: { parts: [{ text: `${options.persona.trim()}\n\n${RULES}\n- 声の出し方: ${options.style ?? DEFAULT_STYLE}${options.tone ? `\n- 口調: ${options.tone}` : ""}` }] },
       tools: [{ functionDeclarations: [EXPRESS] }],
       // StackChan decides when the user has finished.
       realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
@@ -271,7 +273,7 @@ export function createGemini(given: GeminiOptions, handlers: GeminiHandlers) {
     },
     cancel,
     /** Takes effect at once. The conversation goes on in a new connection. */
-    change(voice: Pick<GeminiOptions, "voice" | "style">) {
+    change(voice: Pick<GeminiOptions, "voice" | "style" | "tone">) {
       cancel();
       disconnect();
       Object.assign(options, voice);

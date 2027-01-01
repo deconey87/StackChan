@@ -4,7 +4,7 @@ import { parseCommand } from "./commands";
 import { DEFAULT_GEMINI_MODEL, DEFAULT_STYLE } from "./gemini";
 import { createTalk, type TalkOutcome } from "./talk";
 import { NO_VOICE, runCommand, sendErrors, startFromEnv } from "./terminal";
-import { createVoicevox } from "./voicevox";
+import { createVoicevox, type VoicevoxStyle } from "./voicevox";
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
@@ -19,6 +19,11 @@ const persona = await Bun.file(join(import.meta.dir, "../persona.md")).text();
 const voicevox = createVoicevox(process.env.MAC_LINK_VOICEVOX_URL || undefined);
 /** Names from https://ai.google.dev/gemini-api/docs/speech-generation that sound lively. */
 const LIVELY = "Puck（陽気）、Laomedeia（陽気）、Fenrir（興奮ぎみ）、Leda（若々しい）、Zephyr（明るい）、Autonoe（明るい）、Sadachbia（いきいき）";
+/** Characters that are known for how they talk. */
+const TONES: Record<string, string> = {
+  ずんだもん:
+    "語尾に「〜のだ」「〜なのだ」を付ける。例:「ボクはスタックチャンなのだ」「今日も楽しいのだ」「それは何なのだ？」。不自然になる文では無理に付けない。",
+};
 let geminiVoice = process.env.MAC_LINK_GEMINI_VOICE || undefined;
 let style = process.env.MAC_LINK_GEMINI_STYLE || DEFAULT_STYLE;
 
@@ -73,6 +78,10 @@ function show(outcome: TalkOutcome) {
   }
 }
 
+/** Gemini thinks, and VOICEVOX speaks. */
+const useVoicevox = ({ id, name }: VoicevoxStyle) =>
+  talk.changeVoice({ reader: voicevox.voice(id), tone: TONES[name] });
+
 /** So that the new voice is heard at once. */
 function greet() {
   talk.tell("声の出し方を変えたよ。今の声で、短く元気にあいさつして。");
@@ -91,11 +100,11 @@ async function changeVoice(name: string) {
   const isGemini = /^[\x21-\x7e]+$/.test(name);
   const found = await voicevox.find(name).catch(() => null);
   if (found) {
-    talk.changeVoice({ reader: voicevox.voice(found.id) });
+    useVoicevox(found);
     console.log(`声を VOICEVOX の ${found.label} にしました`);
   } else if (isGemini) {
     geminiVoice = name;
-    talk.changeVoice({ reader: null, voice: name });
+    talk.changeVoice({ reader: null, voice: name, tone: undefined });
     console.log(`声を Gemini の ${name} にしました`);
   } else {
     return console.log(`! 「${name}」という声が見つかりません。VOICEVOX を起動しているか確かめ、/voices で一覧を見てください`);
@@ -107,7 +116,7 @@ async function changeVoice(name: string) {
 const wanted = process.env.MAC_LINK_VOICEVOX_NAME;
 if (wanted) {
   const found = await voicevox.find(wanted).catch(() => null);
-  if (found) talk.changeVoice({ reader: voicevox.voice(found.id) });
+  if (found) useVoicevox(found);
   console.log(
     found
       ? `声は VOICEVOX の ${found.label} です`
@@ -122,7 +131,7 @@ function runVoiceCommand(line: string): boolean {
   else if (name === "voice" && value && value !== "on" && value !== "off") changeVoice(value);
   else if (name === "style" && value) {
     style = value;
-    talk.changeVoice({ reader: null, voice: geminiVoice, style });
+    talk.changeVoice({ reader: null, voice: geminiVoice, style, tone: undefined });
     console.log("話し方を変えました（Gemini の声で話します）");
     greet();
   } else if (name === "style") console.log(`今の話し方: ${style}`);

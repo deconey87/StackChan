@@ -12,6 +12,7 @@ export function startGeminiApi(log: (entry: object) => void) {
   const questions: { soundBytes: number; text: string }[] = [];
   /** What VOICEVOX read aloud. */
   const readings: string[] = [];
+  let instructions = "";
   const server = Bun.serve<{ soundBytes: number; text: string }>({
     hostname: "127.0.0.1",
     port: 0,
@@ -38,6 +39,7 @@ export function startGeminiApi(log: (entry: object) => void) {
         const send = (answer: object) => ws.sendBinary(Buffer.from(JSON.stringify(answer)));
         const input = message.realtimeInput;
         if (message.setup) {
+          instructions = message.setup.systemInstruction.parts[0].text;
           log({ setup: message.setup });
           send({ setupComplete: {} });
         } else if (input?.activityStart) ws.data = { soundBytes: 0, text: "" };
@@ -67,6 +69,7 @@ export function startGeminiApi(log: (entry: object) => void) {
     url: `ws://127.0.0.1:${server.port}`,
     questions,
     readings,
+    instructions: () => instructions,
     prepare: (reply: Reply) => void (prepared = reply),
     stop: () => server.stop(true),
   };

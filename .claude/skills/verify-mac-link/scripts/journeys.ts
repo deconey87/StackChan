@@ -364,11 +364,13 @@ export const journeys: Record<string, Journey> = {
         await s.expect("terminal", "スタックチャン: やあ。ずんだもんの声だよ", 10_000);
         await s.expect("screen", "sound: finished", 10_000);
         same("what VOICEVOX read", s.readings, ["やあ。", "ずんだもんの声だよ"]);
+        if (!s.instructions.includes("なのだ")) throw new Error("Gemini was not told how ずんだもん talks");
       });
       await check("gemini-voice", async () => {
         s.type("/voice Puck");
         await s.expect("terminal", "スタックチャン: ", 10_000);
         same("what VOICEVOX read", s.readings.length, 2);
+        if (s.instructions.includes("なのだ")) throw new Error("Puck talks like ずんだもん");
       });
     },
   },

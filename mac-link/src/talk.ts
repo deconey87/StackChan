@@ -198,7 +198,7 @@ export function createTalk(
       gemini.cancel();
     },
     /** With a reader, it speaks in place of Gemini. */
-    changeVoice(next: { reader: Voice | null; voice?: string; style?: string }) {
+    changeVoice(next: { reader: Voice | null; voice?: string; style?: string; tone?: string }) {
       const { reader: nextReader, ...voice } = next;
       this.cancel();
       reader = nextReader;

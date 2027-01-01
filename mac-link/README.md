@@ -131,7 +131,9 @@ bun run gemini
 | `/style 早口で元気いっぱいに` | Gemini の声の出し方を言葉で指示する |
 | `/voice ずんだもん` | Gemini の返事を VOICEVOX に読ませる。`/voice ずんだもん あまあま` のようにスタイルも選べる |
 
-VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) を Mac に入れて起動しておきます。声を作る時間だけ、返事は遅くなります。声ごとに利用規約があります。
+ずんだもんの声のときは、口調も「〜なのだ」になります。ほかの声にすると `persona.md` の口調に戻ります。
+
+VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) を Mac に入れて起動しておきます（エンジンはアプリに入っています）。声を作る時間だけ、返事は遅くなります。声ごとに利用規約があります。
 
 気に入った声は `.env` に書くと、次の起動から使います: `MAC_LINK_GEMINI_VOICE`、`MAC_LINK_GEMINI_STYLE`、`MAC_LINK_VOICEVOX_NAME`（例: `ずんだもん`）。
 

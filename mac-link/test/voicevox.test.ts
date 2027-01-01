@@ -51,7 +51,7 @@ function start() {
 
 test("characters are found by name and style", async () => {
   const { voicevox } = start();
-  expect(await voicevox.find("ずんだもん")).toEqual({ label: "ずんだもん（ノーマル）", id: 3 });
+  expect(await voicevox.find("ずんだもん")).toEqual({ name: "ずんだもん", label: "ずんだもん（ノーマル）", id: 3 });
   expect(await voicevox.find("ずんだもん あまあま")).toMatchObject({ id: 1 });
   expect(await voicevox.find("ずんだもん（あまあま）")).toMatchObject({ id: 1 });
   expect(await voicevox.find("ずんだもん 歌")).toBeNull();

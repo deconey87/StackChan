@@ -234,13 +234,13 @@ test("another voice reads the reply sentence by sentence", async () => {
   talk.tell("b");
   expect(await answered).toMatchObject({ type: "answered", voiced: false, voiceError: "off" });
 
-  talk.changeVoice({ reader: null, voice: "Puck", style: "ささやき声" });
+  talk.changeVoice({ reader: null, voice: "Puck", style: "ささやき声", tone: "なのだ" });
   answered = outcome();
   talk.tell("c");
   expect(await answered).toMatchObject({ voiced: true });
   const { setup } = received.findLast((message) => message.setup)!;
   expect(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe("Puck");
-  expect(setup.systemInstruction.parts[0].text).toEndWith("ささやき声");
+  expect(setup.systemInstruction.parts[0].text).toEndWith("- 声の出し方: ささやき声\n- 口調: なのだ");
 });
 
 test("a tap stops the reading", async () => {

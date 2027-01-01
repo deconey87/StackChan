@@ -4,7 +4,7 @@ import { pcmFromWav, type Voice } from "./voice";
 export const DEFAULT_VOICEVOX_URL = "http://127.0.0.1:50021";
 
 type Character = { name: string; styles: { name: string; id: number; type?: string }[] };
-export type VoicevoxStyle = { label: string; id: number };
+export type VoicevoxStyle = { name: string; label: string; id: number };
 
 const simplify = (text: string) => text.replace(/[\s（）()・]/g, "").toLowerCase();
 
@@ -37,7 +37,7 @@ export function createVoicevox(url = DEFAULT_VOICEVOX_URL) {
         const style =
           styles.find((each) => simplify(name + each.name) === key) ??
           (simplify(name) === key ? styles[0] : undefined);
-        if (style) return { label: `${name}（${style.name}）`, id: style.id };
+        if (style) return { name, label: `${name}（${style.name}）`, id: style.id };
       }
       return null;
     },
