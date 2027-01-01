@@ -117,8 +117,8 @@ test("a question by voice gets a spoken reply, a face, a pose and a bubble", asy
     ["sound", 4],
     "やあ、",
     ["sound", 2],
-    ["end", 0],
     "やあ、ボクだよ",
+    ["end", 0],
   ]);
   expect(keys).toEqual(["key"]);
   const [setup, begin, audio] = received;
@@ -214,4 +214,52 @@ test("failures are told with their reason", async () => {
   away.talk.tell("a");
   expect(away.outcomes).toEqual([{ type: "not-connected" }]);
   expect(away.received).toEqual([]);
+});
+
+test("another voice reads the reply sentence by sentence", async () => {
+  const { talk, received, sent, outcome } = start((message, send) => {
+    if (isQuestion(message)) send(sound(), words("やあ。元"), words("気？ボクは"), words("元気"), done);
+  });
+  const read: string[] = [];
+  const synthesize = async (text: string) => (read.push(text), new Uint8Array(text.length * 2));
+  talk.changeVoice({ reader: { synthesize } });
+  let answered = outcome();
+  talk.tell("a");
+  expect(await answered).toMatchObject({ reply: "やあ。元気？ボクは元気", voiced: true, voiceError: undefined });
+  expect(read).toEqual(["やあ。", "元気？", "ボクは元気"]);
+  expect(sent.slice(-5)).toEqual(expect.arrayContaining([["sound", 6], ["sound", 10], ["end", 0]]));
+
+  talk.changeVoice({ reader: { synthesize: () => Promise.reject(new Error("off")) } });
+  answered = outcome();
+  talk.tell("b");
+  expect(await answered).toMatchObject({ type: "answered", voiced: false, voiceError: "off" });
+
+  talk.changeVoice({ reader: null, voice: "Puck", style: "ささやき声" });
+  answered = outcome();
+  talk.tell("c");
+  expect(await answered).toMatchObject({ voiced: true });
+  const { setup } = received.findLast((message) => message.setup)!;
+  expect(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe("Puck");
+  expect(setup.systemInstruction.parts[0].text).toEndWith("ささやき声");
+});
+
+test("a tap stops the reading", async () => {
+  const { talk, sent, outcomes } = start((message, send) => {
+    if (isQuestion(message)) send(sound(), words("一。"), words("二。"), done);
+  });
+  let isAborted = false;
+  const read: string[] = [];
+  talk.changeVoice({
+    reader: {
+      synthesize: (text, signal) => {
+        read.push(text);
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error(String((isAborted = true))))));
+      },
+    },
+  });
+  talk.tell("a");
+  await until(() => read.length && sent.includes("一。二。"));
+  talk.onEvent({ type: "listening" });
+  await Bun.sleep(5);
+  expect({ isAborted, read, outcomes }).toEqual({ isAborted: true, read: ["一。"], outcomes: [] });
 });

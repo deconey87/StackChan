@@ -107,6 +107,7 @@ export class Session {
       ANTHROPIC_CONFIG_DIR: join(this.scratch, "no-sign-in"),
       GEMINI_API_KEY: "verify-only",
       MAC_LINK_GEMINI_URL: this.gemini.url,
+      MAC_LINK_VOICEVOX_URL: this.gemini.url.replace("ws:", "http:"),
       VERIFY_MEMORY: join(this.scratch, "memory"),
       ...(!isMac && { BUN_OPTIONS: `--preload=${join(import.meta.dir, "stand-ins/preload.ts")}` }),
       ...settings,
@@ -262,6 +263,10 @@ export class Session {
   /** What Gemini was asked, as sound or text. */
   get spokenQuestions() {
     return this.gemini.questions;
+  }
+
+  get readings() {
+    return this.gemini.readings;
   }
 
   screenText(): string {

@@ -1,5 +1,6 @@
-// Stands in for the Gemini Live API. It speaks a reply that is known in advance.
-import { standInSpeech } from "./sound";
+// Stands in for the Gemini Live API and for VOICEVOX. Gemini speaks a reply that is
+// known in advance.
+import { standInSpeech, wav } from "./sound";
 import type { Reply } from "./claude-api";
 
 /** What the real one sends at a time, about 40 ms. */
@@ -9,11 +10,23 @@ export function startGeminiApi(log: (entry: object) => void) {
   let prepared: Reply = {};
   /** The bytes of sound that came with each question. */
   const questions: { soundBytes: number; text: string }[] = [];
+  /** What VOICEVOX read aloud. */
+  const readings: string[] = [];
   const server = Bun.serve<{ soundBytes: number; text: string }>({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request, server) {
-      if (!new URL(request.url).pathname.endsWith(".GenerativeService.BidiGenerateContent"))
+    async fetch(request, server) {
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname === "/speakers")
+        return Response.json([{ name: "ずんだもん", styles: [{ name: "ノーマル", id: 3, type: "talk" }] }]);
+      if (pathname === "/audio_query") return Response.json({ text: searchParams.get("text") });
+      if (pathname === "/synthesis") {
+        const { text } = (await request.json()) as { text: string };
+        log({ voicevox: text });
+        readings.push(text);
+        return new Response(new Uint8Array(wav(standInSpeech(text))));
+      }
+      if (!pathname.endsWith(".GenerativeService.BidiGenerateContent"))
         return new Response("Not found", { status: 404 });
       return server.upgrade(request, { data: { soundBytes: 0, text: "" } })
         ? undefined
@@ -53,6 +66,7 @@ export function startGeminiApi(log: (entry: object) => void) {
   return {
     url: `ws://127.0.0.1:${server.port}`,
     questions,
+    readings,
     prepare: (reply: Reply) => void (prepared = reply),
     stop: () => server.stop(true),
   };

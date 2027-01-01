@@ -357,6 +357,19 @@ export const journeys: Record<string, Journey> = {
         s.type("/stop");
         await s.expect("screen", "sound: stopped");
       });
+      await check("gemini-voicevox", async () => {
+        s.prepareAnswer({ reply: "やあ。ずんだもんの声だよ" });
+        s.type("/voice ずんだもん");
+        await s.expect("terminal", "声を VOICEVOX の ずんだもん（ノーマル） にしました");
+        await s.expect("terminal", "スタックチャン: やあ。ずんだもんの声だよ", 10_000);
+        await s.expect("screen", "sound: finished", 10_000);
+        same("what VOICEVOX read", s.readings, ["やあ。", "ずんだもんの声だよ"]);
+      });
+      await check("gemini-voice", async () => {
+        s.type("/voice Puck");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
+        same("what VOICEVOX read", s.readings.length, 2);
+      });
     },
   },
 };

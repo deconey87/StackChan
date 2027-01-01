@@ -3,6 +3,7 @@ import { fitReply } from "./conversation";
 import { hasVoice } from "./ears";
 import { createGemini, type GeminiOptions } from "./gemini";
 import type { LinkEvent, LinkServer } from "./server";
+import type { Voice } from "./voice";
 
 /** How often it checks whether the user has started to speak. */
 const CHECK_BYTES = 9600;
@@ -17,6 +18,8 @@ export type TalkOutcome =
       /** From the end of the question to the first sound. */
       waitedMs: number;
       voiced: boolean;
+      /** Why the other voice could not read it. */
+      voiceError?: string;
     }
   | { type: "silent"; heard: string }
   | { type: "unheard" }
@@ -45,7 +48,19 @@ export function createTalk(
   let quiet: Uint8Array[] | null = null;
   let unchecked = 0;
 
+  /** Reads the words of Gemini in place of its own voice. */
+  let reader: Voice | null = null;
+  let readChars = 0;
+  let reading: Promise<unknown> = Promise.resolve();
+  let readingStop = new AbortController();
+  let voiceError: string | undefined;
+
   function reset() {
+    readingStop.abort();
+    readingStop = new AbortController();
+    reading = Promise.resolve();
+    readChars = 0;
+    voiceError = undefined;
     reply = "";
     isShown = false;
     speech = null;
@@ -65,22 +80,46 @@ export function createTalk(
     speech = null;
   }
 
+  function play(pcm: Uint8Array) {
+    if (!waitedMs) {
+      waitedMs = Date.now() - askedAt;
+      if (settings.on && link.canSpeak()) {
+        const opened = link.openSpeech(settings.volume);
+        if (opened.ok) speech = opened.id;
+        voiced = opened.ok;
+      }
+    }
+    if (speech !== null) link.feedSpeech(speech, pcm);
+  }
+
+  /** Reads each sentence as soon as it is complete, so that the first one starts early. */
+  function readOn(voice: Voice, isComplete = false) {
+    const rest = reply.slice(readChars);
+    const length = isComplete ? rest.length : (rest.match(/^.*[。！？!?]/s)?.[0].length ?? 0);
+    const sentences = rest.slice(0, length);
+    readChars += length;
+    if (!/[\p{L}\p{N}]/u.test(sentences) || !settings.on) return;
+    const { signal } = readingStop;
+    reading = reading.then(async () => {
+      if (signal.aborted || voiceError) return;
+      try {
+        const pcm = await voice.synthesize(sentences, signal);
+        if (!signal.aborted) play(pcm);
+      } catch (error) {
+        voiceError = error instanceof Error ? error.message : String(error);
+      }
+    });
+  }
+
   const gemini = createGemini(options, {
     onSound(pcm) {
-      if (!waitedMs) {
-        waitedMs = Date.now() - askedAt;
-        if (settings.on && link.canSpeak()) {
-          const opened = link.openSpeech(settings.volume);
-          if (opened.ok) speech = opened.id;
-          voiced = opened.ok;
-        }
-      }
-      if (speech !== null) link.feedSpeech(speech, pcm);
+      if (!reader) play(pcm);
     },
     onWords(text) {
       reply += text;
       // The first words end the busy look, and the whole reply follows at once.
       if (!isShown && reply.trim()) isShown = link.sendText(fitReply(reply)).ok;
+      if (reader) readOn(reader);
     },
     onExpress(emotion, head) {
       if (emotion) link.setFace(emotion);
@@ -89,10 +128,18 @@ export function createTalk(
     },
     onDone({ spoke, heard, usage }) {
       if (!spoke) return apologize({ type: "silent", heard }, "ごめん、もう一度言ってくれる？");
-      endSpeech();
       const text = fitReply(reply) || "…";
       link.sendText(text);
-      onOutcome({ type: "answered", heard, reply: text, usage, waitedMs, voiced });
+      const report = () => {
+        endSpeech();
+        onOutcome({ type: "answered", heard, reply: text, usage, waitedMs, voiced, voiceError });
+      };
+      if (!reader) return report();
+      readOn(reader, true);
+      const { signal } = readingStop;
+      reading.then(() => {
+        if (!signal.aborted) report();
+      });
     },
     onFail: (message) => apologize({ type: "failed", message }, "ごめん、うまく考えられなかったよ"),
   });
@@ -115,6 +162,7 @@ export function createTalk(
     },
     onEvent(event: LinkEvent) {
       if (event.type === "listening") {
+        readingStop.abort();
         gemini.cancel();
         reset();
         quiet = [];
@@ -136,6 +184,7 @@ export function createTalk(
     tell(text: string) {
       if (!link.isConnected()) return onOutcome({ type: "not-connected" });
       if (quiet) return;
+      readingStop.abort();
       gemini.cancel();
       reset();
       askedAt = Date.now();
@@ -144,8 +193,16 @@ export function createTalk(
     /** Drops the reply. The sound that StackChan already has is not stopped. */
     cancel() {
       quiet = null;
+      readingStop.abort();
       endSpeech();
       gemini.cancel();
+    },
+    /** With a reader, it speaks in place of Gemini. */
+    changeVoice(next: { reader: Voice | null; voice?: string; style?: string }) {
+      const { reader: nextReader, ...voice } = next;
+      this.cancel();
+      reader = nextReader;
+      gemini.change(voice);
     },
     stop: gemini.stop,
   };

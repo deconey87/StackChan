@@ -10,6 +10,8 @@ In `bun run gemini`, Gemini itself hears the microphone of StackChan and answers
 - `gemini-silence`: saying nothing ends quietly, and Gemini gets no question.
 - `gemini-failure`: when the connection breaks, StackChan says so and is ready again.
 - `gemini-stop`: `/stop` ends the voice.
+- `gemini-voicevox`: `/voice ずんだもん` lets VOICEVOX read what Gemini says.
+- `gemini-voice`: `/voice Puck` goes back to Gemini with another voice.
 
 ## How to get to it (user POV)
 
@@ -25,8 +27,9 @@ Preconditions: `$V launch gemini`, `$V connect`, and the screen shows `status: �
 - **Silence.** `$V hear --silence`, then `$V expect terminal "← 声が聞こえなかったので、聞くのをやめました" 10`.
 - **Failure.** `$V answer '{"status":500}'`, `$V type "元気？"`, then `$V expect terminal "! Gemini との接続が切れました"`.
 - **Stop.** While `sound: playing`, `$V type "/stop"`, then `$V expect screen "sound: stopped"`.
+- **Voices.** `$V type "/voice ずんだもん"`, then `$V expect terminal "スタックチャン: "`. The same with `/voice Puck`. StackChan greets at once.
 - **Proof.** After `$V stop`, `gemini.jsonl` holds the setup and how much sound came with each question.
 
 ## Gotchas
 
-- `scripts/gemini-api.ts` follows the documentation of Google. It proves nothing about the real model: not its Japanese, its speed, its memory, or whether it calls `express`.
+- `scripts/gemini-api.ts` follows the documentation of Google. It proves nothing about the real model: not its Japanese, its speed, its memory, or whether it calls `express`. The same server plays VOICEVOX, so its sound is made up too.

@@ -4,6 +4,7 @@ import { HEAD_MOVES, type HeadMove, type Usage } from "./brain";
 import { EMOTIONS, type Emotion, SPEECH_SAMPLE_RATE } from "./protocol";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-live-1";
+export const DEFAULT_STYLE = "小さなロボットらしい、少し高めで弾んだ声。抑揚を大きくつけ、わくわくした気持ちを声に出す";
 const DEFAULT_URL = "wss://generativelanguage.googleapis.com";
 const PATH = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
@@ -48,6 +49,8 @@ export type GeminiOptions = {
   model?: string;
   /** The name of a prebuilt voice. */
   voice?: string;
+  /** How the voice should sound, in words. */
+  style?: string;
   url?: string;
   replyTimeoutMs?: number;
 };
@@ -79,7 +82,8 @@ type Turn = {
   timer?: Timer;
 };
 
-export function createGemini(options: GeminiOptions, handlers: GeminiHandlers) {
+export function createGemini(given: GeminiOptions, handlers: GeminiHandlers) {
+  const options = { ...given };
   const model = options.model ?? DEFAULT_GEMINI_MODEL;
   let socket: WebSocket | null = null;
   let isReady = false;
@@ -99,7 +103,7 @@ export function createGemini(options: GeminiOptions, handlers: GeminiHandlers) {
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice } } },
         }),
       },
-      systemInstruction: { parts: [{ text: `${options.persona.trim()}\n\n${RULES}` }] },
+      systemInstruction: { parts: [{ text: `${options.persona.trim()}\n\n${RULES}\n- 声の出し方: ${options.style ?? DEFAULT_STYLE}` }] },
       tools: [{ functionDeclarations: [EXPRESS] }],
       // StackChan decides when the user has finished.
       realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
@@ -266,6 +270,12 @@ export function createGemini(options: GeminiOptions, handlers: GeminiHandlers) {
       end();
     },
     cancel,
+    /** Takes effect at once. The conversation goes on in a new connection. */
+    change(voice: Pick<GeminiOptions, "voice" | "style">) {
+      cancel();
+      disconnect();
+      Object.assign(options, voice);
+    },
     stop() {
       clearTimeout(turn?.timer);
       turn = null;

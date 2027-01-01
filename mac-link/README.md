@@ -122,6 +122,19 @@ bun run gemini
 | `MAC_LINK_GEMINI_MODEL` | モデル。無料枠のキーで `gemini-live-1` が使えないときは `gemini-4-live` を試す | `gemini-live-1` |
 | `MAC_LINK_GEMINI_VOICE` | 声の名前（`Kore`、`Puck` など） | モデルの既定 |
 
+声と話し方は、会話しながら変えられます。変えるとすぐに、その声であいさつします（1回分の利用料がかかります）。
+
+| 入力 | 動き |
+|---|---|
+| `/voices` | 声の一覧を出す |
+| `/voice Puck` | Gemini の別の声にする。[一覧](https://ai.google.dev/gemini-api/docs/speech-generation)にある名前を使える |
+| `/style 早口で元気いっぱいに` | Gemini の声の出し方を言葉で指示する |
+| `/voice ずんだもん` | Gemini の返事を VOICEVOX に読ませる。`/voice ずんだもん あまあま` のようにスタイルも選べる |
+
+VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) を Mac に入れて起動しておきます。声を作る時間だけ、返事は遅くなります。声ごとに利用規約があります。
+
+気に入った声は `.env` に書くと、次の起動から使います: `MAC_LINK_GEMINI_VOICE`、`MAC_LINK_GEMINI_STYLE`、`MAC_LINK_VOICEVOX_NAME`（例: `ずんだもん`）。
+
 - **返事の速さ:** 聞き終わってから最初の声が届くまでの秒数を、返事の横に出します。黙ったことを本体が判断するまでの約1.2秒は含みません。
 - **送る内容:** 声が入っている録音、入力した文字、`persona.md` の内容を Google に送ります。無料枠では、Google の製品改善に使われます。声がない録音は送りません。
 - **会話の記憶:** 話した内容は Gemini 側で続きとして扱われ、長くなると古いものから忘れます。終了すると続きには戻れません。
