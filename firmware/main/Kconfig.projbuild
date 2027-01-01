@@ -11,6 +11,23 @@ config STACKCHAN_SERVER_URL
 
 endmenu
 
+menu "Mac.Link"
+
+config STACKCHAN_MAC_LINK_URL
+    string "WebSocket URL of the Mac"
+    default ""
+    help
+        For example ws://my-mac.local:8765/device. Set it in the git-ignored
+        sdkconfig.defaults.local. `bun run setup` in mac-link/ does this.
+
+config STACKCHAN_MAC_LINK_TOKEN
+    string "Token shared with the Mac"
+    default ""
+    help
+        Keep it in the git-ignored sdkconfig.defaults.local.
+
+endmenu
+
 menu "Xiaozhi Assistant"
 
 config STACKCHAN_AI_AUDIO_TRIAL

@@ -1,0 +1,53 @@
+/*
+ * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace mac_link {
+
+enum class LinkState {
+    NotConfigured,
+    WifiNotSetUp,
+    WifiConnecting,
+    MacConnecting,
+    Connected,
+    Retrying,
+    Failed,
+};
+
+struct Snapshot {
+    LinkState state = LinkState::WifiConnecting;
+    std::string text;
+    uint32_t text_revision = 0;
+};
+
+/**
+ * @brief Keeps a WebSocket to the Mac in its own task.
+ *
+ * The task never touches UI. The app polls snapshot() from its own loop. The
+ * task owns its state, so it can outlive this object while a connection
+ * attempt is still blocking.
+ */
+class MacLinkClient {
+public:
+    MacLinkClient();
+    ~MacLinkClient();
+
+    void start();
+    // Asks the task to close the socket and waits up to timeout_ms for it.
+    void stop(uint32_t timeout_ms);
+    Snapshot snapshot() const;
+    // Safe to call from an LVGL event.
+    void tap();
+
+private:
+    struct State;
+    std::shared_ptr<State> _state;
+};
+
+}  // namespace mac_link

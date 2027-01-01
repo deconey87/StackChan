@@ -37,3 +37,14 @@ add_executable(reply_audio_metrics_test reply_audio_metrics_test.cpp)
 target_include_directories(reply_audio_metrics_test PRIVATE ../main)
 target_compile_features(reply_audio_metrics_test PRIVATE cxx_std_17)
 add_test(NAME reply_audio_metrics_test COMMAND $<TARGET_FILE:reply_audio_metrics_test>)
+
+# ArduinoJson comes from fetch_repos.py.
+add_executable(mac_link_protocol_test
+    mac_link_protocol_test.cpp
+    ../main/apps/app_mac_link/mac_link_protocol.cpp
+)
+target_include_directories(mac_link_protocol_test PRIVATE ../main)
+target_include_directories(mac_link_protocol_test SYSTEM PRIVATE ../components/ArduinoJson/src)
+target_compile_features(mac_link_protocol_test PRIVATE cxx_std_17)
+target_compile_options(mac_link_protocol_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME mac_link_protocol_test COMMAND $<TARGET_FILE:mac_link_protocol_test>)
