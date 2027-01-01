@@ -5,6 +5,7 @@
  */
 #include "mac_link_client.h"
 #include "mac_link_protocol.h"
+#include "speech_player.h"
 #include <hal/hal.h>
 #include <hal/utils/local_network/avatar_socket.h>
 #include <mooncake_log.h>
@@ -30,11 +31,23 @@ static constexpr uint32_t SilenceTimeoutMs   = 15000;
 static constexpr uint32_t RetryMinMs         = 2000;
 static constexpr uint32_t RetryMaxMs         = 15000;
 static constexpr size_t MaxPendingMessages   = 8;
+// A replaced speech can still be waiting when the next one arrives.
+static constexpr size_t MaxPendingAudioBytes = 2 * SpeechWindowBytes;
+static constexpr uint32_t AudioReportBytes   = SpeechWindowBytes / 10;
+static constexpr uint32_t AudioTimeoutMs     = 5000;
+
+struct Incoming {
+    std::string data;
+    bool is_audio;
+};
 
 struct MacLinkClient::State {
     mutable std::mutex mutex;
     Snapshot snapshot;
-    std::vector<std::string> inbox;
+    // Sound and messages share it, because their order matters.
+    std::vector<Incoming> inbox;
+    size_t inbox_audio_bytes = 0;
+    SpeechPlayer player;
 
     std::atomic<bool> stopping{false};
     std::atomic<bool> running{false};
@@ -54,21 +67,32 @@ struct MacLinkClient::State {
     {
         last_receive = GetHAL().millis();
         std::lock_guard<std::mutex> lock(mutex);
-        if (binary || len > MaxMessageBytes) {
+        if (binary) {
+            if (len == 0 || inbox_audio_bytes + len > MaxPendingAudioBytes) {
+                mclog::tagWarn(_tag, "drop audio, size: {}", len);
+                return;
+            }
+            inbox_audio_bytes += len;
+            inbox.push_back({std::string(data, len), true});
+            return;
+        }
+        if (len > MaxMessageBytes) {
             mclog::tagWarn(_tag, "drop message, size: {}", len);
             return;
         }
         // Drops the oldest, so that a stop behind a flood still arrives.
-        if (inbox.size() >= MaxPendingMessages) {
+        const auto is_message = [](const Incoming& item) { return !item.is_audio; };
+        if (std::count_if(inbox.begin(), inbox.end(), is_message) >= static_cast<int>(MaxPendingMessages)) {
             mclog::tagWarn(_tag, "too many messages, drop the oldest");
-            inbox.erase(inbox.begin());
+            inbox.erase(std::find_if(inbox.begin(), inbox.end(), is_message));
         }
-        inbox.emplace_back(data, len);
+        inbox.push_back({std::string(data, len), false});
     }
 
-    std::vector<std::string> take_inbox()
+    std::vector<Incoming> take_inbox()
     {
         std::lock_guard<std::mutex> lock(mutex);
+        inbox_audio_bytes = 0;
         return std::exchange(inbox, {});
     }
 
@@ -99,6 +123,13 @@ struct MacLinkClient::State {
             case Message::Type::Stop:
                 snapshot.head = {};
                 snapshot.head_revision++;
+                player.buffer().stop(SpeechBuffer::State::Stopped);
+                break;
+            case Message::Type::AudioStart:
+                player.buffer().begin(message.id, message.volume);
+                break;
+            case Message::Type::AudioEnd:
+                player.buffer().end(message.id);
                 break;
             case Message::Type::Hello:
             case Message::Type::Pong:
@@ -146,6 +177,7 @@ void MacLinkClient::State::run()
         return;
     }
 
+    player.start();
     uint32_t retry_ms = RetryMinMs;
     while (!stopping) {
         if (!WifiManager::GetInstance().IsConnected()) {
@@ -166,6 +198,7 @@ void MacLinkClient::State::run()
             socket.OnData([this](const char* data, size_t len, bool binary) { receive(data, len, binary); });
             if (socket.Connect(CONFIG_STACKCHAN_MAC_LINK_URL)) {
                 was_connected = serve(socket);
+                player.buffer().stop(SpeechBuffer::State::Stopped);
             }
         }
         if (stopping) {
@@ -175,6 +208,7 @@ void MacLinkClient::State::run()
         set(LinkState::Retrying);
         wait(retry_ms);
     }
+    player.stop();
 }
 
 // Returns whether the Mac accepted this device before the link ended.
@@ -185,12 +219,19 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
     last_receive       = last_ping;
     // Taps made while the Mac was away are not replayed.
     uint32_t sent_taps = taps;
+    uint32_t last_audio = last_ping;
+    SpeechBuffer::Status reported = player.buffer().status();
 
     if (!socket.Send(make_hello())) {
         return false;
     }
     while (!stopping && socket.IsConnected()) {
-        for (const auto& raw : take_inbox()) {
+        for (const auto& [raw, is_audio] : take_inbox()) {
+            if (is_audio) {
+                last_audio = GetHAL().millis();
+                player.buffer().write(raw.data(), raw.size());
+                continue;
+            }
             const auto message = parse_message(raw);
             if (!message) {
                 mclog::tagWarn(_tag, "ignore unknown message, size: {}", raw.size());
@@ -207,7 +248,12 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
             } else if (message->type != Message::Type::Pong && ready) {
                 apply(*message);
                 mclog::tagInfo(_tag, "command received, id: {}", message->id);
-                socket.Send(make_ack(message->id));
+                // The reports about a speech stand in for its ack.
+                if (message->type == Message::Type::AudioStart) {
+                    last_audio = GetHAL().millis();
+                } else if (message->type != Message::Type::AudioEnd) {
+                    socket.Send(make_ack(message->id));
+                }
             }
         }
 
@@ -218,6 +264,20 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
         }
 
         const uint32_t now = GetHAL().millis();
+        // The Mac sends more as soon as it learns what has been played.
+        const auto speech = player.buffer().status();
+        if (speech.id != reported.id || speech.state != reported.state ||
+            speech.played_bytes - reported.played_bytes >= AudioReportBytes) {
+            if (speech.played_bytes != reported.played_bytes) {
+                last_audio = now;
+            }
+            reported = speech;
+            socket.Send(make_audio(speech));
+        }
+        if (now - last_audio >= AudioTimeoutMs) {
+            player.buffer().stop(SpeechBuffer::State::Failed);
+        }
+
         if (now - last_ping >= PingIntervalMs) {
             last_ping = now;
             socket.Send(make_ping());
@@ -277,7 +337,10 @@ void MacLinkClient::stop(uint32_t timeout_ms)
 Snapshot MacLinkClient::snapshot() const
 {
     std::lock_guard<std::mutex> lock(_state->mutex);
-    return _state->snapshot;
+    auto snapshot     = _state->snapshot;
+    snapshot.speaking = _state->player.buffer().status().state == SpeechBuffer::State::Playing;
+    snapshot.mouth    = _state->player.mouth();
+    return snapshot;
 }
 
 void MacLinkClient::tap()

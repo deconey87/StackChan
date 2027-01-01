@@ -39,6 +39,8 @@ private:
     uint32_t _speech_duration_ms     = 0;  // 0 when nothing is shown
     int _blink_modifier_id           = -1;
     int _speaking_modifier_id        = -1;
+    bool _has_voice                  = false;
+    int _mouth                       = 0;
 
     std::unique_ptr<LvglFont> _text_font;
     std::unique_ptr<uitk::lvgl_cpp::Container> _tap_area;
@@ -48,6 +50,7 @@ private:
     void show_state(mac_link::LinkState state);
     void show_speech(const std::string& text);
     void update_speech();
+    void update_voice(const mac_link::Snapshot& snapshot);
     void show_emotion(stackchan::avatar::Emotion emotion);
     void update_head(const mac_link::Snapshot& snapshot);
 };

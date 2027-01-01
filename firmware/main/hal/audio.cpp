@@ -33,7 +33,7 @@ struct MicTestFrame {
 };
 
 // One owner at a time, so nobody closes the speaker under another user.
-enum class SpeakerOwner { None, Chime, MicTest };
+enum class SpeakerOwner { None, Chime, MicTest, Stream };
 std::atomic<SpeakerOwner> _speaker_owner{SpeakerOwner::None};
 
 bool _claim_speaker(SpeakerOwner owner)
@@ -237,4 +237,31 @@ void Hal::playPcm(std::vector<int16_t> samples)
         delete job;
         _speaker_owner.store(SpeakerOwner::None);
     }
+}
+
+bool Hal::openSpeaker()
+{
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    if (!audio_codec || !_claim_speaker(SpeakerOwner::Stream)) {
+        return false;
+    }
+    // Output is already on while the AI agent's audio service owns the speaker.
+    if (audio_codec->output_enabled()) {
+        _speaker_owner.store(SpeakerOwner::None);
+        return false;
+    }
+    audio_codec->Start();
+    audio_codec->EnableOutput(true);
+    return true;
+}
+
+void Hal::writeSpeaker(std::vector<int16_t>& samples)
+{
+    Board::GetInstance().GetAudioCodec()->OutputData(samples);
+}
+
+void Hal::closeSpeaker()
+{
+    Board::GetInstance().GetAudioCodec()->EnableOutput(false);
+    _speaker_owner.store(SpeakerOwner::None);
 }

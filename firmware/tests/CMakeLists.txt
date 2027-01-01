@@ -48,3 +48,12 @@ target_include_directories(mac_link_protocol_test SYSTEM PRIVATE ../components/A
 target_compile_features(mac_link_protocol_test PRIVATE cxx_std_17)
 target_compile_options(mac_link_protocol_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME mac_link_protocol_test COMMAND $<TARGET_FILE:mac_link_protocol_test>)
+
+add_executable(speech_buffer_test
+    speech_buffer_test.cpp
+    ../main/apps/app_mac_link/speech_buffer.cpp
+)
+target_include_directories(speech_buffer_test PRIVATE ../main)
+target_compile_features(speech_buffer_test PRIVATE cxx_std_17)
+target_compile_options(speech_buffer_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME speech_buffer_test COMMAND $<TARGET_FILE:speech_buffer_test>)

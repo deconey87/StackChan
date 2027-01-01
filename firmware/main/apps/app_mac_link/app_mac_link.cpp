@@ -104,6 +104,8 @@ void AppMacLink::onOpen()
     _last_move_tick         = 0;
     _speech_duration_ms     = 0;
     _speaking_modifier_id   = -1;
+    _has_voice              = false;
+    _mouth                  = 0;
 
     {
         LvglLockGuard lock;
@@ -132,6 +134,7 @@ void AppMacLink::onRunning()
         _shown_text_revision = snapshot.text_revision;
         show_speech(snapshot.text);
     }
+    update_voice(snapshot);
     update_speech();
     if (snapshot.emotion_revision != _shown_emotion_revision) {
         _shown_emotion_revision = snapshot.emotion_revision;
@@ -217,18 +220,46 @@ void AppMacLink::show_speech(const std::string& text)
     // Long texts scroll through the bubble, which takes up to 10 seconds.
     _speech_duration_ms = 6000 + chars * 200;
 
-    // The mouth only. The head belongs to the Mac.
     stackchan.removeModifier(_speaking_modifier_id);
+    _speaking_modifier_id = -1;
+    if (_has_voice) {
+        return;
+    }
+    // The mouth only. The head belongs to the Mac.
     _speaking_modifier_id =
         stackchan.addModifier(std::make_unique<SpeakingModifier>(600 + chars * 120, 180, false));
 }
 
 void AppMacLink::update_speech()
 {
-    if (_speech_duration_ms != 0 && GetHAL().millis() - _speech_start_tick >= _speech_duration_ms) {
+    if (!_has_voice && _speech_duration_ms != 0 && GetHAL().millis() - _speech_start_tick >= _speech_duration_ms) {
         _speech_duration_ms = 0;
         GetStackChan().avatar().clearSpeech();
     }
+}
+
+// Moves the mouth with the sound and keeps the bubble until the sound ends.
+void AppMacLink::update_voice(const Snapshot& snapshot)
+{
+    // The last sound is heard a little after the speech has been handed over.
+    const bool has_voice = snapshot.speaking || (_has_voice && snapshot.mouth > 0);
+    if (!has_voice && !_has_voice) {
+        return;
+    }
+
+    auto& stackchan = GetStackChan();
+    if (has_voice && !_has_voice) {
+        stackchan.removeModifier(_speaking_modifier_id);
+        _speaking_modifier_id = -1;
+    }
+    if (!has_voice && _speech_duration_ms != 0) {
+        _speech_start_tick  = GetHAL().millis();
+        _speech_duration_ms = 2000;
+    }
+    _has_voice = has_voice;
+    // Closes more slowly than it opens, otherwise it flickers.
+    _mouth = has_voice ? std::max(snapshot.mouth, _mouth * 7 / 10) : 0;
+    stackchan.avatar().mouth().setWeight(_mouth);
 }
 
 void AppMacLink::show_emotion(avatar::Emotion emotion)

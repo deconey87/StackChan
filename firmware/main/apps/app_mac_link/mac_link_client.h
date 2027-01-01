@@ -36,6 +36,8 @@ struct Snapshot {
     uint32_t emotion_revision          = 0;
     HeadCommand head;
     uint32_t head_revision = 0;
+    bool speaking          = false;  // A speech with sound is in progress
+    int mouth              = 0;      // For that sound, 0 to 100
 };
 
 /**

@@ -79,6 +79,15 @@ std::optional<Message> parse_message(std::string_view raw)
         message.type = Message::Type::Stop;
         return message;
     }
+    if (type == "audio_start" && doc["volume"].is<int>()) {
+        message.type   = Message::Type::AudioStart;
+        message.volume = std::clamp(doc["volume"].as<int>(), 0, 100);
+        return message;
+    }
+    if (type == "audio_end") {
+        message.type = Message::Type::AudioEnd;
+        return message;
+    }
     return std::nullopt;
 }
 
@@ -95,6 +104,27 @@ std::string make_ack(uint32_t id)
 std::string make_tap(uint32_t count)
 {
     return R"({"type":"tap","count":)" + std::to_string(count) + "}";
+}
+
+std::string make_audio(const SpeechBuffer::Status& status)
+{
+    const char* state = "playing";
+    switch (status.state) {
+        case SpeechBuffer::State::Finished:
+            state = "finished";
+            break;
+        case SpeechBuffer::State::Stopped:
+            state = "stopped";
+            break;
+        case SpeechBuffer::State::Failed:
+            state = "failed";
+            break;
+        case SpeechBuffer::State::Idle:
+        case SpeechBuffer::State::Playing:
+            break;
+    }
+    return R"({"type":"audio","id":)" + std::to_string(status.id) + R"(,"played":)" +
+           std::to_string(status.played_bytes) + R"(,"state":")" + state + "\"}";
 }
 
 std::string make_ping()
