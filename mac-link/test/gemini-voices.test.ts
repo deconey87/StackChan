@@ -21,24 +21,28 @@ function start(answer: (query: URLSearchParams) => Response) {
   return { queries, voices: createGeminiVoices({ apiKey: "key", url: `http://127.0.0.1:${server.port}` }) };
 }
 
-test("the voices for friends come first, from all pages", async () => {
+test("the Japanese voices of all pages come from high to low, and women first", async () => {
   const { queries, voices } = start((query) =>
     query.has("page_token")
-      ? Response.json({ voices: [{ id: "Peer", prompted: { pitch: "high", persona: ["Companion & Peer (Friend)"] } }] })
-      : Response.json({ voices: [{ id: "Plain", gender: "female" }], next_page_token: "2" }),
+      ? Response.json({
+          voices: [
+            { id: "c", gender: "male", pitch: "high", display_name: "Cruz" },
+            { id: "d", prompted: { gender: "Female", pitch: "High", persona: ["Companion & Peer / Digital Assistant (Friend)"] } },
+          ],
+        })
+      : Response.json({
+          voices: [{ id: "a" }, { id: "b", gender: "female", pitch: "low", persona: "Entertainment & Gaming" }],
+          next_page_token: "2",
+        }),
   );
-  expect(await voices.recommend()).toEqual([
-    { id: "Peer", about: "high pitch / Companion & Peer (Friend)" },
-    { id: "Plain", about: "female" },
+  expect(await voices.japanese()).toEqual([
+    { id: "d", group: "高め・女性", about: "Friend" },
+    { id: "c", group: "高め・男性", about: "Cruz" },
+    { id: "b", group: "低め・女性", about: "Entertainment & Gaming" },
+    { id: "a", group: "そのほか", about: "" },
   ]);
-  const first = { type: "prebuilt", page_size: "1000", language_code: "ja-JP", pitch: "high" };
+  const first = { type: "prebuilt", page_size: "1000", language_code: "ja-JP" };
   expect(queries).toEqual([first, { ...first, page_token: "2" }]);
-});
-
-test("without Japanese voices, all high ones are offered", async () => {
-  const { queries, voices } = start((query) => Response.json(query.has("language_code") ? {} : { voices: [{ id: "A" }] }));
-  expect(await voices.recommend()).toHaveLength(1);
-  expect(queries[1]).toEqual({ type: "prebuilt", page_size: "1000", pitch: "high" });
 });
 
 test("the name that AI Studio shows leads to the id", async () => {
@@ -60,5 +64,5 @@ test("the name that AI Studio shows leads to the id", async () => {
 
 test("a refusal says why", async () => {
   const { voices } = start(() => Response.json({ error: { message: "API key not valid" } }, { status: 400 }));
-  await expect(voices.recommend()).rejects.toThrow("API key not valid");
+  await expect(voices.japanese()).rejects.toThrow("API key not valid");
 });
