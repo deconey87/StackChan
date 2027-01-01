@@ -1,0 +1,163 @@
+import { afterEach, expect, test } from "bun:test";
+import { DEVICE_PATH, parseFromDevice } from "../src/protocol";
+import { type LinkEvent, startLinkServer } from "../src/server";
+import { setLine } from "../src/setup";
+
+const TOKEN = "test-token";
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** Hands out values in order, waiting for the ones that have not arrived. */
+function queue<T>() {
+  const values: T[] = [];
+  const waiting: ((value: T) => void)[] = [];
+  return {
+    push(value: T) {
+      const next = waiting.shift();
+      if (next) next(value);
+      else values.push(value);
+    },
+    next: () =>
+      values.length
+        ? Promise.resolve(values.shift() as T)
+        : new Promise<T>((resolve) => waiting.push(resolve)),
+  };
+}
+
+function start() {
+  const events = queue<LinkEvent>();
+  const link = startLinkServer({
+    token: TOKEN,
+    port: 0,
+    hostname: "127.0.0.1",
+    onEvent: events.push,
+  });
+  cleanups.push(link.stop);
+  return { link, events, url: `127.0.0.1:${link.port}${DEVICE_PATH}` };
+}
+
+async function connect(url: string) {
+  const ws = new WebSocket(`ws://${url}`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+  cleanups.push(() => ws.close());
+  const messages = queue<unknown>();
+  const closed = new Promise<number>((resolve) => {
+    ws.onclose = (event) => resolve(event.code);
+  });
+  ws.onmessage = (event) => messages.push(JSON.parse(String(event.data)));
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  const send = (message: object) => ws.send(JSON.stringify(message));
+  return { ws, messages, closed, send };
+}
+
+async function connectReady(url: string) {
+  const device = await connect(url);
+  device.send({ type: "hello", v: 1 });
+  expect(await device.messages.next()).toEqual({ type: "hello", v: 1 });
+  return device;
+}
+
+test("text reaches the device and its ack and tap come back", async () => {
+  const { link, events, url } = start();
+  expect(link.sendText("早い")).toEqual({ ok: false, reason: "not-connected" });
+  const device = await connectReady(url);
+  expect(await events.next()).toEqual({ type: "connected" });
+
+  expect(link.sendText(" こんにちは ")).toEqual({ ok: true, id: 1 });
+  expect(await device.messages.next()).toEqual({
+    type: "text",
+    id: 1,
+    text: "こんにちは",
+  });
+  device.send({ type: "ack", id: 1 });
+  expect(await events.next()).toEqual({ type: "ack", id: 1 });
+  device.send({ type: "tap", count: 1 });
+  expect(await events.next()).toEqual({ type: "tap", count: 1 });
+  device.send({ type: "ping" });
+  expect(await device.messages.next()).toEqual({ type: "pong" });
+
+  device.ws.close();
+  expect(await events.next()).toEqual({ type: "disconnected" });
+});
+
+test("a wrong token or path is refused", async () => {
+  const { url } = start();
+  expect((await fetch(`http://${url}`)).status).toBe(401);
+  const headers = { Authorization: "Bearer wrong" };
+  expect((await fetch(`http://${url}`, { headers })).status).toBe(401);
+  expect((await fetch(`http://${url}x`)).status).toBe(404);
+});
+
+test("broken messages are ignored and the link survives", async () => {
+  const { events, url } = start();
+  const device = await connectReady(url);
+  expect(await events.next()).toEqual({ type: "connected" });
+  device.ws.send("{broken");
+  expect((await events.next()).type).toBe("ignored");
+  device.send({ type: "ping" });
+  expect(await device.messages.next()).toEqual({ type: "pong" });
+});
+
+test("another protocol version is closed", async () => {
+  const { url } = start();
+  const device = await connect(url);
+  device.send({ type: "hello", v: 2 });
+  expect(await device.closed).toBe(1002);
+});
+
+test("a returning device replaces its old link", async () => {
+  const { link, events, url } = start();
+  const first = await connectReady(url);
+  expect(await events.next()).toEqual({ type: "connected" });
+  const second = await connectReady(url);
+  expect(await first.closed).toBe(1000);
+  expect(await events.next()).toEqual({ type: "connected" });
+  link.sendText("hi");
+  expect(await second.messages.next()).toMatchObject({ text: "hi" });
+});
+
+test("empty and long texts are not sent", () => {
+  const { link } = start();
+  expect(link.sendText("  ")).toEqual({ ok: false, reason: "empty" });
+  expect(link.sendText("あ".repeat(101))).toEqual({
+    ok: false,
+    reason: "too-long",
+  });
+});
+
+// The firmware builds this request by hand, without a port in Host.
+test("the handshake sent by the firmware is accepted", async () => {
+  const { link } = start();
+  const received = queue<string>();
+  const socket = await Bun.connect({
+    hostname: "127.0.0.1",
+    port: link.port as number,
+    socket: { data: (_, data) => received.push(data.toString("latin1")) },
+  });
+  cleanups.push(() => socket.end());
+  socket.write(
+    `GET ${DEVICE_PATH} HTTP/1.1\r\nHost: mac.local\r\n` +
+      `Authorization: Bearer ${TOKEN}\r\nConnection: Upgrade\r\n` +
+      "Sec-WebSocket-Key: AAECAwQFBgcICQoLDA0ODw==\r\n" +
+      "Sec-WebSocket-Version: 13\r\nUpgrade: websocket\r\n\r\n",
+  );
+  expect(await received.next()).toStartWith("HTTP/1.1 101");
+});
+
+test("parseFromDevice accepts only known shapes", () => {
+  expect(parseFromDevice('{"type":"ack","id":3}')).toEqual({ type: "ack", id: 3 });
+  for (const raw of ["null", "[]", "1", "{}", '{"type":"ack"}', '{"type":"tap","count":-1}', '{"type":"x"}'])
+    expect(parseFromDevice(raw)).toBeNull();
+});
+
+test("setLine replaces or appends one setting", () => {
+  expect(setLine("", "A", "A=1")).toBe("A=1\n");
+  expect(setLine("B=0\n", "A", "A=1")).toBe("B=0\nA=1\n");
+  expect(setLine("A=0\nAB=2\n", "A", "A=1")).toBe("A=1\nAB=2\n");
+});
