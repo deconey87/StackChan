@@ -305,3 +305,17 @@ test("another voice starts at the first comma, before its sound is complete", as
   expect(await answered).toMatchObject({ voiced: true, steps: { soundMs: expect.any(Number), wordsMs: expect.any(Number) } });
   expect(read).toEqual(["うん、", "いいね、行こう。"]);
 });
+
+test("a new voice does not continue the conversation of the old one", async () => {
+  const { talk, received, outcome } = start((message, send) => {
+    if (message.setup) send({ sessionResumptionUpdate: { newHandle: "h1", resumable: true } });
+    if (isQuestion(message)) send(sound(), words("はい"), done);
+  });
+  for (const voice of [undefined, "Puck"]) {
+    if (voice) talk.changeVoice({ reader: null, voice });
+    const answered = outcome();
+    talk.tell("a");
+    await answered;
+  }
+  expect(received.flatMap((message) => message.setup?.sessionResumption ?? [])).toEqual([{}, {}]);
+});

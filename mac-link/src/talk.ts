@@ -58,6 +58,9 @@ export function createTalk(
   let readingStop = new AbortController();
   let voiceError: string | undefined;
 
+  /** Never 0, which means "not yet". */
+  const sinceAsked = () => Math.max(1, Date.now() - askedAt);
+
   function reset() {
     readingStop.abort();
     readingStop = new AbortController();
@@ -87,7 +90,7 @@ export function createTalk(
 
   function play(pcm: Uint8Array) {
     if (!waitedMs) {
-      waitedMs = Date.now() - askedAt;
+      waitedMs = sinceAsked();
       if (settings.on && link.canSpeak()) {
         const opened = link.openSpeech(settings.volume);
         if (opened.ok) speech = opened.id;
@@ -104,7 +107,7 @@ export function createTalk(
     const sentences = rest.slice(0, length);
     readChars += length;
     if (!/[\p{L}\p{N}]/u.test(sentences) || !settings.on) return;
-    steps.wordsMs ||= Date.now() - askedAt;
+    steps.wordsMs ||= sinceAsked();
     const { signal } = readingStop;
     reading = reading.then(async () => {
       if (signal.aborted || voiceError) return;
@@ -123,7 +126,7 @@ export function createTalk(
   const gemini = createGemini(options, {
     onSound(pcm) {
       if (!reader) return play(pcm);
-      steps.soundMs ||= Date.now() - askedAt;
+      steps.soundMs ||= sinceAsked();
     },
     onWords(text) {
       reply += text;

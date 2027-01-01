@@ -51,15 +51,25 @@ export function createGeminiVoices({ apiKey, url = DEFAULT_URL }: { apiKey: stri
     return found;
   }
 
+  const present = (listed: Listed[]): GeminiVoice[] =>
+    listed.flatMap((voice) => (voice.id ? [{ id: voice.id, about: aboutOf(voice) }] : []));
+
   return {
+    /** Google AI Studio shows names that differ from the ids, and several voices may share one. */
+    async named(name: string): Promise<GeminiVoice[]> {
+      const isNamed = (text: unknown) => String(text).toLowerCase() === name.toLowerCase();
+      const every = await list({});
+      const exact = every.filter(({ id }) => isNamed(id));
+      return present(exact.length ? exact : every.filter((voice) => isNamed(voice.display_name ?? voice.displayName)));
+    },
     /** The high voices, those for friends and games first. */
     async recommend(): Promise<GeminiVoice[]> {
       let listed = await list({ language_code: "ja-JP", pitch: "high" });
       // Every voice speaks Japanese, but those made for it sound more natural.
       if (!listed.length) listed = await list({ pitch: "high" });
-      return listed
-        .flatMap((voice) => (voice.id ? [{ id: voice.id, about: aboutOf(voice) }] : []))
-        .sort((a, b) => Number(FRIENDLY.test(b.about)) - Number(FRIENDLY.test(a.about)));
+      return present(listed).sort(
+        (a, b) => Number(FRIENDLY.test(b.about)) - Number(FRIENDLY.test(a.about)),
+      );
     },
   };
 }

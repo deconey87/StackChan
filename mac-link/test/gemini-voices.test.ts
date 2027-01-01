@@ -41,6 +41,23 @@ test("without Japanese voices, all high ones are offered", async () => {
   expect(queries[1]).toEqual({ type: "prebuilt", page_size: "1000", pitch: "high" });
 });
 
+test("the name that AI Studio shows leads to the id", async () => {
+  const { voices } = start(() =>
+    Response.json({
+      voices: [
+        { id: "ja-jp-one", display_name: "Cruz" },
+        { id: "es-mx-two", display_name: "Cruz" },
+        { id: "Puck", display_name: "Puck" },
+      ],
+    }),
+  );
+  const ids = async (name: string) => (await voices.named(name)).map(({ id }) => id);
+  expect(await ids("cruz")).toEqual(["ja-jp-one", "es-mx-two"]);
+  expect(await ids("puck")).toEqual(["Puck"]);
+  expect(await ids("JA-JP-ONE")).toEqual(["ja-jp-one"]);
+  expect(await ids("nobody")).toEqual([]);
+});
+
 test("a refusal says why", async () => {
   const { voices } = start(() => Response.json({ error: { message: "API key not valid" } }, { status: 400 }));
   await expect(voices.recommend()).rejects.toThrow("API key not valid");

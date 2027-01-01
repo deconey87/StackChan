@@ -126,36 +126,63 @@ async function listVoicevoxVoices() {
     if (styles.length) console.log(`  ${name}: ${styles.map((each) => each.name).join("、")}`);
 }
 
+/** Gemini itself speaks. */
+function useGemini(id: string) {
+  geminiVoice = id;
+  talk.changeVoice({ reader: null, voice: id, tone: undefined });
+}
+
+/** Finds the id behind a name. Says why when it cannot be told. */
+async function findGeminiVoice(name: string): Promise<string | null> {
+  let found: GeminiVoice[];
+  try {
+    found = await geminiVoices.named(name);
+  } catch {
+    return name; // Without the list, Gemini has to judge.
+  }
+  if (found.length === 1) return found[0]!.id;
+  if (!found.length) console.log(`! 「${name}」という声が見つかりません。/voices で一覧を見てください`);
+  else {
+    candidates = found;
+    shown = found.length;
+    console.log(`「${name}」という名前の声が ${found.length} 種類あります。/voice 番号 で選んでください:`);
+    for (const [index, { id, about }] of found.entries()) console.log(`  ${index + 1}. ${id}: ${about}`);
+  }
+  return null;
+}
+
 async function changeVoice(wanted: string) {
   const isNumber = /^\d+$/.test(wanted);
   const picked = isNumber ? candidates[Number(wanted) - 1] : undefined;
   if (isNumber && !picked) return console.log("! その番号の声はありません。先に /voices で候補を出してください");
-  const name = picked?.id ?? wanted;
-  const isGemini = !!picked || /^[\x21-\x7e]+$/.test(name);
-  const found = picked ? null : await voicevox.find(name).catch(() => null);
-  if (found) {
-    useVoicevox(found);
-    console.log(`声を VOICEVOX の ${found.label} にしました`);
-  } else if (isGemini) {
-    geminiVoice = name;
-    talk.changeVoice({ reader: null, voice: name, tone: undefined });
-    console.log(`声を Gemini の ${name} にしました`);
+  const voicevoxStyle = picked ? null : await voicevox.find(wanted).catch(() => null);
+  if (voicevoxStyle) {
+    useVoicevox(voicevoxStyle);
+    console.log(`声を VOICEVOX の ${voicevoxStyle.label} にしました`);
   } else {
-    return console.log(`! 「${name}」という声が見つかりません。/voices で一覧を見てください`);
+    const id = picked?.id ?? (await findGeminiVoice(wanted));
+    if (!id) return;
+    useGemini(id);
+    console.log(`声を Gemini の ${id} にしました`);
   }
   greet();
 }
 
-// Keeps a VOICEVOX voice from one start to the next.
+// Keeps a voice from one start to the next.
 const wanted = process.env.MAC_LINK_VOICEVOX_NAME;
-if (wanted) {
-  const found = await voicevox.find(wanted).catch(() => null);
-  if (found) useVoicevox(found);
-  console.log(
-    found
-      ? `声は VOICEVOX の ${found.label} です`
-      : `! VOICEVOX の「${wanted}」が使えないので、Gemini の声で話します。/voices で状態を確かめられます`,
-  );
+const kept = wanted ? await voicevox.find(wanted).catch(() => null) : null;
+if (kept) {
+  useVoicevox(kept);
+  console.log(`声は VOICEVOX の ${kept.label} です`);
+  if (geminiVoice) console.log("MAC_LINK_GEMINI_VOICE は使いません。Gemini の声にするには、.env の MAC_LINK_VOICEVOX_NAME を消してください");
+} else {
+  if (wanted) console.log(`! VOICEVOX の「${wanted}」が使えないので、Gemini の声で話します。/voices で状態を確かめられます`);
+  if (geminiVoice) {
+    const id = await findGeminiVoice(geminiVoice);
+    if (id) useGemini(id);
+    else geminiVoice = undefined;
+    console.log(`声は Gemini の ${id ?? "いつもの声"} です`);
+  }
 }
 
 /** The commands that only this program has. */

@@ -376,6 +376,9 @@ export const journeys: Record<string, Journey> = {
       await check("gemini-voices", async () => {
         s.type("/voices");
         await s.expect("terminal", "  1. Peer: high pitch / Friend");
+        s.type("/voice Cruz");
+        await s.expect("terminal", "声を Gemini の ja-jp-plain にしました");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
         s.type("/voice 1");
         await s.expect("terminal", "声を Gemini の Peer にしました");
         await s.expect("terminal", "スタックチャン: ", 10_000);

@@ -272,10 +272,11 @@ export function createGemini(given: GeminiOptions, handlers: GeminiHandlers) {
       end();
     },
     cancel,
-    /** Takes effect at once. The conversation goes on in a new connection. */
+    /** Takes effect at once. The conversation starts anew, because a continued one may keep its old voice. */
     change(voice: Pick<GeminiOptions, "voice" | "style" | "tone">) {
       cancel();
       disconnect();
+      handle = undefined;
       Object.assign(options, voice);
     },
     stop() {
