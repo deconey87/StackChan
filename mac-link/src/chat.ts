@@ -10,7 +10,8 @@ const model = process.env.MAC_LINK_MODEL || DEFAULT_MODEL;
 const link = startFromEnv({ showAcks: false });
 const conversation = createConversation(createClaudeBrain({ persona, model }), link);
 
-console.log(`話しかけると ${model} が答えます。1回ごとに Claude API の利用料がかかります。`);
+console.log(`ここに文字を入力して Enter を押すと、${model} が答えます（声は聞き取れません）。`);
+console.log("1回ごとに Claude API の利用料がかかります。");
 console.log("/ で始まる命令も使えます（/help で一覧）。Ctrl+C で終了します。");
 
 const tokens = (usage: Usage) => `（入力 ${usage.input}、出力 ${usage.output} トークン）`;
@@ -34,6 +35,7 @@ for await (const line of console) {
   // Commands do not wait for an answer, so /stop works at any time.
   if (command.type !== "text") runCommand(link, command);
   else if (command.text) {
+    if (link.isConnected()) console.log("… 考えています");
     conversation.say(command.text).then(show, (error) => {
       console.error("! 予期しないエラーです:", error);
     });

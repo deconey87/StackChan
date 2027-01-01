@@ -46,7 +46,7 @@ StackChan で Mac.Link を開くとつながります。ターミナルに次の
 
 ## Claude と会話する
 
-ターミナルで話しかけると、Claude が返事を考え、吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
+ターミナルに文字を入力すると（声は聞き取れません）、Claude が返事を考え、吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
