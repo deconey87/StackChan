@@ -22,11 +22,8 @@ const voicevox = createVoicevox(voicevoxUrl);
 const NO_ENGINE = `合成エンジンにつながりません。VOICEVOX を起動してください。起動していても ${voicevoxUrl}/docs がブラウザで開かないなら、合成エンジンが入っていません`;
 const geminiUrl = process.env.MAC_LINK_GEMINI_URL || undefined;
 const geminiVoices = createGeminiVoices({ apiKey, url: geminiUrl?.replace(/^ws/, "http") });
-/** How many voices are shown at a time. */
-const SHOWN_VOICES = 10;
 /** What /voices offers, to be picked by number. */
 let candidates: GeminiVoice[] = [];
-let shown = 0;
 /** Names from https://ai.google.dev/gemini-api/docs/speech-generation that sound lively. */
 const LIVELY = "Puck（陽気）、Laomedeia（陽気）、Fenrir（興奮ぎみ）、Leda（若々しい）、Zephyr（明るい）、Autonoe（明るい）、Sadachbia（いきいき）";
 /** Characters that are known for how they talk. */
@@ -102,16 +99,19 @@ function greet() {
   talk.tell("声の出し方を変えたよ。今の声で、短く元気にあいさつして。");
 }
 
-/** Each call shows the next ones, and starts over at the end. */
+const printVoice = ({ id, about }: GeminiVoice, index: number) =>
+  console.log(`  ${index + 1}. ${id}${about && `（${about}）`}`);
+
 async function listGeminiVoices() {
   try {
-    if (!candidates.length) candidates = await geminiVoices.recommend();
-    if (!candidates.length) return console.log(`Gemini の声の一覧が空でした。名前で選べる声: ${LIVELY}`);
-    if (shown >= candidates.length) shown = 0;
-    const next = candidates.slice(shown, shown + SHOWN_VOICES);
-    console.log(`Gemini の高めの声（${candidates.length} 種類のうち ${shown + 1}〜${shown + next.length}）:`);
-    for (const { id, about } of next) console.log(`  ${++shown}. ${id}: ${about}`);
-    console.log("/voice 1 のように番号で試せます。もう一度 /voices と打つと、続きを出します。");
+    candidates = await geminiVoices.japanese();
+    if (!candidates.length) return console.log(`Gemini に日本語向けの声がありませんでした。名前で選べる声: ${LIVELY}`);
+    console.log(`Gemini の日本語向けの声（${candidates.length} 種類）:`);
+    for (const [index, voice] of candidates.entries()) {
+      if (voice.group !== candidates[index - 1]?.group) console.log(` ${voice.group}`);
+      printVoice(voice, index);
+    }
+    console.log("/voice 1 のように番号で試せます。");
   } catch (error) {
     console.log(`! Gemini の声の一覧を取れませんでした: ${error instanceof Error ? error.message : error}`);
     console.log(`名前で選べる声: ${LIVELY}`);
@@ -144,9 +144,8 @@ async function findGeminiVoice(name: string): Promise<string | null> {
   if (!found.length) console.log(`! 「${name}」という声が見つかりません。/voices で一覧を見てください`);
   else {
     candidates = found;
-    shown = found.length;
     console.log(`「${name}」という名前の声が ${found.length} 種類あります。/voice 番号 で選んでください:`);
-    for (const [index, { id, about }] of found.entries()) console.log(`  ${index + 1}. ${id}: ${about}`);
+    found.forEach(printVoice);
   }
   return null;
 }
@@ -188,8 +187,7 @@ if (kept) {
 /** The commands that only this program has. */
 function runVoiceCommand(line: string): boolean {
   const [, name, value = ""] = line.trim().match(/^\/(\S+)\s*(.*)$/s) ?? [];
-  // The candidates come last, where they are not pushed off the screen.
-  if (name === "voices") (shown ? Promise.resolve() : listVoicevoxVoices()).then(listGeminiVoices);
+  if (name === "voices") listVoicevoxVoices().then(listGeminiVoices);
   else if (name === "voice" && value && value !== "on" && value !== "off") changeVoice(value);
   else if (name === "style" && value) {
     style = value;

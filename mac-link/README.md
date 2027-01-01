@@ -126,7 +126,7 @@ bun run gemini
 
 | 入力 | 動き |
 |---|---|
-| `/voices` | VOICEVOX の声と、Gemini の高めの声を10個出す。もう一度打つと、Gemini の声の続きを出す |
+| `/voices` | VOICEVOX の声と、Gemini の日本語向けの声をすべて出す |
 | `/voice 3` | `/voices` で出た3番の声にする |
 | `/voice Puck` | Gemini の別の声にする。Google AI Studio に出る名前でも選べる。[一覧](https://ai.google.dev/gemini-api/docs/speech-generation)にある名前を使える |
 | `/style 早口で元気いっぱいに` | Gemini の声の出し方を言葉で指示する |
