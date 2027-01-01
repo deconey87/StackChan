@@ -32,5 +32,6 @@ One H1 with a paragraph, then `Sub-features`, `How to get to it (user POV)`, `Dr
 - [speech-output](./speech-output.md): the voice, its volume, stopping and replacing it.
 - [typed-conversation](./typed-conversation.md): typing to Claude in `bun run chat`.
 - [voice-conversation](./voice-conversation.md): talking to Claude after a tap.
+- [gemini-conversation](./gemini-conversation.md): talking to Gemini, which hears and speaks by itself.
 
 Besides these, every `run` checks `launch`, `firmware-accepts` (the robot would not have thrown anything away) and `exit` (Ctrl+C ends the program).

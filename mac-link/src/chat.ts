@@ -15,7 +15,10 @@ const ears = await createMacEars().catch((error: Error) => {
 });
 const { link, speaker } = startFromEnv({
   showAcks: false,
-  onRecording: ears ? (pcm) => hear(ears, pcm) : undefined,
+  listen: !!ears,
+  onEvent: (event) => {
+    if (ears && event.type === "recording") hear(ears, event.pcm);
+  },
 });
 const conversation = createConversation(createClaudeBrain({ persona, model }), link, speaker.say);
 

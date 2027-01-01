@@ -51,6 +51,8 @@ export type LinkServerOptions = {
   /** Asks the device to record after a tap. */
   listen?: boolean;
   onEvent?: (event: LinkEvent) => void;
+  /** Gets the recording piece by piece, before the event with all of it. */
+  onSound?: (pcm: Uint8Array) => void;
 };
 
 /** The version agreed in hello, 0 before it. */
@@ -60,7 +62,8 @@ type Command =
   | { type: "face"; emotion: Emotion }
   | ({ type: "head" } & HeadPose)
   | { type: "stop" };
-type Speech = { id: number; pcm: Uint8Array; sent: number };
+/** `waiting` is what the device has no room for yet. */
+type Speech = { id: number; waiting: Uint8Array; sent: number; played: number; ended: boolean };
 type Recording = { id: number; frames: Uint8Array[]; bytes: number; timer: Timer };
 type Socket = ServerWebSocket<Session>;
 
@@ -88,16 +91,39 @@ export function startLinkServer(options: LinkServerOptions) {
   }
 
   /** Sends as much sound as the device has room for. */
-  function pump(ws: Socket, { id, pcm, sent }: Speech, played: number) {
-    if (sent === pcm.length) return;
-    const limit = Math.min(pcm.length, played + SPEECH_WINDOW_BYTES);
-    while (sent < limit) {
-      const end = Math.min(sent + SPEECH_FRAME_BYTES, limit);
-      ws.sendBinary(pcm.subarray(sent, end));
-      sent = end;
-    }
-    speech = { id, pcm, sent };
-    if (sent === pcm.length) send(ws, { type: "audio_end", id });
+  function pump(ws: Socket, speech: Speech) {
+    const room = speech.played + SPEECH_WINDOW_BYTES - speech.sent;
+    // The device refuses half a sample.
+    const limit = Math.min(speech.waiting.length & ~1, room);
+    for (let at = 0; at < limit; at += SPEECH_FRAME_BYTES)
+      ws.sendBinary(speech.waiting.subarray(at, Math.min(at + SPEECH_FRAME_BYTES, limit)));
+    speech.waiting = speech.waiting.subarray(limit);
+    speech.sent += limit;
+  }
+
+  function endSpeech(ws: Socket, speech: Speech) {
+    if (speech.ended && speech.waiting.length < 2) send(ws, { type: "audio_end", id: speech.id });
+  }
+
+  function openSpeech(volume: number): SendResult {
+    if (!device) return { ok: false, reason: "not-connected" };
+    if (device.data.version < 3) return { ok: false, reason: "old-firmware" };
+    if (recording) return { ok: false, reason: "listening" };
+    if (!Number.isInteger(volume) || volume < 0 || volume > MAX_VOLUME)
+      return { ok: false, reason: "invalid" };
+    const id = nextId++;
+    speech = { id, waiting: new Uint8Array(), sent: 0, played: 0, ended: false };
+    send(device, { type: "audio_start", id, volume });
+    return { ok: true, id };
+  }
+
+  /** Does nothing when the speech is over or was replaced. */
+  function feedSpeech(id: number, pcm: Uint8Array, last = false) {
+    if (!device || speech?.id !== id || speech.ended) return;
+    speech.waiting = Buffer.concat([speech.waiting, pcm]);
+    speech.ended = last;
+    pump(device, speech);
+    endSpeech(device, speech);
   }
 
   function endRecording(): Recording | null {
@@ -116,7 +142,10 @@ export function startLinkServer(options: LinkServerOptions) {
     if (!recording) return;
     recording.bytes += frame.length;
     if (recording.bytes > MAX_RECORDING_BYTES) failRecording();
-    else recording.frames.push(Uint8Array.from(frame));
+    else {
+      recording.frames.push(Uint8Array.from(frame));
+      options.onSound?.(Uint8Array.from(frame));
+    }
   }
 
   const server = Bun.serve<Session>({
@@ -170,7 +199,10 @@ export function startLinkServer(options: LinkServerOptions) {
           // Reports about a speech that was replaced are out of date.
           if (message.id !== speech?.id) return;
           if (message.state === "playing") {
-            pump(ws, speech, Math.min(message.played, speech.sent));
+            const isSent = speech.waiting.length < 2;
+            speech.played = Math.min(message.played, speech.sent);
+            pump(ws, speech);
+            if (!isSent) endSpeech(ws, speech);
             return;
           }
           speech = null;
@@ -207,16 +239,14 @@ export function startLinkServer(options: LinkServerOptions) {
     canSpeak: () => device !== null && device.data.version >= 3 && !recording,
     /** Plays 16-bit mono PCM and replaces a speech in progress. */
     sendSpeech(pcm: Uint8Array, volume: number): SendResult {
-      if (!device) return { ok: false, reason: "not-connected" };
-      if (device.data.version < 3) return { ok: false, reason: "old-firmware" };
-      if (recording) return { ok: false, reason: "listening" };
-      const valid = Number.isInteger(volume) && volume >= 0 && volume <= MAX_VOLUME;
-      if (!valid || !pcm.length || pcm.length % 2) return { ok: false, reason: "invalid" };
-      const id = nextId++;
-      send(device, { type: "audio_start", id, volume });
-      pump(device, { id, pcm, sent: 0 }, 0);
-      return { ok: true, id };
+      if (device && (!pcm.length || pcm.length % 2)) return { ok: false, reason: "invalid" };
+      const opened = openSpeech(volume);
+      if (opened.ok) feedSpeech(opened.id, pcm, true);
+      return opened;
     },
+    /** Starts a speech whose sound follows through feedSpeech, and replaces one in progress. */
+    openSpeech,
+    feedSpeech,
     sendText(text: string): SendResult {
       // The speech bubble has one line.
       const trimmed = text.replace(/\s+/g, " ").trim();

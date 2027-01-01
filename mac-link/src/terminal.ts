@@ -3,6 +3,7 @@ import { DEFAULT_PORT, HEAD_LIMITS, MAX_TEXT_CHARS, MAX_VOLUME } from "./protoco
 import {
   type LinkEvent,
   type LinkServer,
+  type LinkServerOptions,
   type SendError,
   type SendResult,
   startLinkServer,
@@ -64,12 +65,10 @@ function numberFromEnv(name: string, min: number, max: number): number | undefin
 /** Starts the server with the settings from .env and prints its events. */
 export function startFromEnv({
   showAcks = true,
-  onRecording,
-}: {
-  showAcks?: boolean;
-  /** Taps start the microphone when this is given. */
-  onRecording?: (pcm: Uint8Array) => void;
-} = {}) {
+  listen = false,
+  onEvent,
+  onSound,
+}: { showAcks?: boolean } & Pick<LinkServerOptions, "listen" | "onEvent" | "onSound"> = {}) {
   const token = process.env.MAC_LINK_TOKEN;
   if (!token) {
     console.error("MAC_LINK_TOKEN がありません。先に `bun run setup` を実行してください。");
@@ -86,15 +85,16 @@ export function startFromEnv({
   const link = startLinkServer({
     token,
     port: Number(process.env.MAC_LINK_PORT ?? DEFAULT_PORT),
-    listen: !!onRecording,
+    listen,
+    onSound,
     onEvent: (event) => {
-      if (event.type === "recording") onRecording?.(event.pcm);
       const line = describe(event);
       if (line && (event.type !== "ack" || showAcks)) console.log(`← ${line}`);
+      onEvent?.(event);
       if (event.type !== "connected") return;
       if (!link.canSpeak())
         console.log("! 本体のファームウェアが古いため、声は出ません（文字、表情、首は使えます）");
-      else if (onRecording && !link.canListen())
+      else if (listen && !link.canListen())
         console.log("! 本体のファームウェアが古いため、声は聞き取れません（文字の入力は使えます）");
     },
   });

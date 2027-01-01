@@ -6,6 +6,7 @@
     "setup": "bun src/setup.ts",
     "start": "bun src/main.ts",
     "chat": "bun src/chat.ts",
+    "gemini": "bun src/gemini-chat.ts",
     "test": "bun test",
     "check": "tsc --noEmit"
   },
