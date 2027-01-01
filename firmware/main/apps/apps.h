@@ -13,3 +13,4 @@
 #include "app_ezdata/app_ezdata.h"
 #include "app_dance/app_dance.h"
 #include "app_pomodoro/app_pomodoro.h"
+#include "app_mac_link/app_mac_link.h"
