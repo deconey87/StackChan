@@ -29,6 +29,10 @@ static constexpr uint32_t _color_dark  = 0x123C45;
 static constexpr int _head_speed                 = 150;
 static constexpr uint32_t _head_min_interval_ms = 200;
 
+// The colors of AI.AGENT
+static constexpr uint32_t _led_listening = 0x003200;
+static constexpr uint32_t _led_speaking  = 0x000032;
+
 // The fonts in the assets partition cover Japanese, the built-in one does not.
 // Its name depends on the release that wrote the partition.
 static std::unique_ptr<LvglFont> load_text_font()
@@ -80,6 +84,21 @@ static uint32_t state_color(LinkState state)
     }
 }
 
+// Follows the setting of AI.AGENT. Returns nothing when it is off.
+static std::unique_ptr<Modifier> make_idle_motion()
+{
+    switch (GetHAL().getXiaozhiConfig().idleRandomMovementLevel) {
+        case 0:
+            return nullptr;
+        case 1:
+            return std::make_unique<IdleMotionModifier>(8000, 12000);
+        case 3:
+            return std::make_unique<IdleMotionModifier>(2000, 4000);
+        default:
+            return std::make_unique<IdleMotionModifier>();
+    }
+}
+
 AppMacLink::AppMacLink()
 {
     setAppInfo().name = "Mac.Link";
@@ -106,6 +125,14 @@ void AppMacLink::onOpen()
     _speaking_modifier_id   = -1;
     _has_voice              = false;
     _mouth                  = 0;
+    _idle_clock             = {};
+    _idle_phase             = IdleClock::Phase::Still;
+    _touched                = true;
+    _led_color              = 0;
+
+    // Connected before the reactions, so that it is awake when they begin
+    _pet_slot   = GetHAL().onHeadPetGesture.connect([this](HeadPetGesture) { _touched = true; });
+    _shake_slot = GetHAL().onImuMotionEvent.connect([this](ImuMotionEvent) { _touched = true; });
 
     {
         LvglLockGuard lock;
@@ -124,6 +151,7 @@ void AppMacLink::onRunning()
 
     LvglLockGuard lock;
 
+    update_idle(snapshot);
     if (snapshot.state != _shown_state || snapshot.listen != _shown_listen) {
         if (_shown_state == LinkState::Connected && snapshot.state != LinkState::Connected) {
             GetStackChan().motion().stop();
@@ -145,6 +173,7 @@ void AppMacLink::onRunning()
         show_emotion(snapshot.emotion);
     }
     update_head(snapshot);
+    update_led(snapshot);
 
     GetStackChan().update();
 
@@ -161,12 +190,16 @@ void AppMacLink::onClose()
 
         view::destroy_home_indicator();
         view::destroy_status_bar();
+        GetHAL().onHeadPetGesture.disconnect(_pet_slot);
+        GetHAL().onImuMotionEvent.disconnect(_shake_slot);
         // The servos follow small steps sent by update(), so the head stops here.
         GetStackChan().clearModifiers();
         _status.reset();
         _tap_area.reset();
         GetStackChan().resetAvatar();
         _text_font.reset();
+        // The light outlives a restart.
+        GetHAL().showRgbColor(0, 0, 0);
     }
 
     // Like the other network apps, restart to hand Wi-Fi back in a clean state.
@@ -191,7 +224,10 @@ void AppMacLink::build_view()
     _tap_area->setPadding(0, 0, 0, 0);
     _tap_area->setBgOpa(0);
     _tap_area->removeFlag(LV_OBJ_FLAG_SCROLLABLE);
-    _tap_area->onClick().connect([this]() { _client->tap(); });
+    _tap_area->onClick().connect([this]() {
+        _touched = true;
+        _client->tap();
+    });
 
     _status = std::make_unique<Label>(panel);
     _status->setRadius(12);
@@ -199,11 +235,15 @@ void AppMacLink::build_view()
     _status->align(LV_ALIGN_TOP_MID, 0, 6);
     show_state(LinkState::WifiConnecting, ListenState::Off);
 
-    // No idle motion: the head moves only when the Mac asks.
     auto& stackchan = GetStackChan();
     stackchan.attachAvatar(std::move(avatar));
-    stackchan.addModifier(std::make_unique<BreathModifier>());
-    _blink_modifier_id = stackchan.addModifier(std::make_unique<BlinkModifier>());
+    _breath_modifier_id = stackchan.addModifier(std::make_unique<BreathModifier>());
+    _blink_modifier_id  = stackchan.addModifier(std::make_unique<BlinkModifier>());
+    _pet_modifier_id    = stackchan.addModifier(std::make_unique<HeadPetModifier>());
+    stackchan.addModifier(std::make_unique<ImuEventModifier>());
+
+    _idle_motion_modifier_id     = -1;
+    _idle_expression_modifier_id = -1;
 }
 
 void AppMacLink::show_state(LinkState state, ListenState listen)
@@ -322,4 +362,96 @@ void AppMacLink::update_head(const Snapshot& snapshot)
         motion.moveWithSpeed(snapshot.head.yaw * 10, snapshot.head.pitch * 10, _head_speed);
     }
     _done_head_revision = snapshot.head_revision;
+}
+
+// Runs before the news of the snapshot are shown, which then replace what the
+// idle phase has left on the face.
+void AppMacLink::update_idle(const Snapshot& snapshot)
+{
+    const auto now           = GetHAL().millis();
+    const bool has_new_face  = snapshot.emotion_revision != _shown_emotion_revision;
+    const bool has_new_head  = snapshot.head_revision != _done_head_revision;
+    const bool is_listening  = snapshot.listen == ListenState::Listening;
+    const bool was_listening = _shown_listen == ListenState::Listening;
+
+    if (_touched.exchange(false) || has_new_face || has_new_head || (is_listening && !was_listening) ||
+        snapshot.text_revision != _shown_text_revision) {
+        _idle_clock.wake(now);
+    }
+    if (has_new_head && snapshot.head.stop) {
+        _idle_clock.hold();
+    }
+    if (has_new_face || has_new_head || is_listening != was_listening) {
+        restart_pet_reaction(snapshot);
+    }
+
+    // Without a conversation, as with `bun run start`, the head belongs to the Mac.
+    const bool busy = snapshot.state != LinkState::Connected || snapshot.listen != ListenState::Ready ||
+                      snapshot.speaking || _has_voice || _speech_duration_ms != 0;
+    const auto phase = _idle_clock.update(now, busy);
+    if (phase != _idle_phase) {
+        enter_idle_phase(phase, snapshot);
+    }
+}
+
+void AppMacLink::enter_idle_phase(IdleClock::Phase phase, const Snapshot& snapshot)
+{
+    auto& stackchan = GetStackChan();
+    auto& avatar    = stackchan.avatar();
+
+    if (_idle_phase == IdleClock::Phase::Awake) {
+        stackchan.removeModifier(_idle_motion_modifier_id);
+        stackchan.removeModifier(_idle_expression_modifier_id);
+        _idle_motion_modifier_id     = -1;
+        _idle_expression_modifier_id = -1;
+        // The servos are audible, and the microphone may be next.
+        stackchan.motion().stop();
+        // The breath moves the face by small steps, so it starts over from the center.
+        stackchan.removeModifier(_breath_modifier_id);
+        avatar.leftEye().setPosition({0, 0});
+        avatar.rightEye().setPosition({0, 0});
+        avatar.mouth().setPosition({0, 0});
+        avatar.mouth().setRotation(0);
+        _breath_modifier_id = stackchan.addModifier(std::make_unique<BreathModifier>());
+    } else if (_idle_phase == IdleClock::Phase::Asleep) {
+        avatar.clearSpeech();
+        show_emotion(snapshot.emotion);
+    }
+
+    _idle_phase = phase;
+    if (phase == IdleClock::Phase::Awake) {
+        if (auto motion = make_idle_motion()) {
+            _idle_motion_modifier_id = stackchan.addModifier(std::move(motion));
+        }
+        _idle_expression_modifier_id = stackchan.addModifier(std::make_unique<IdleExpressionModifier>());
+    } else if (phase == IdleClock::Phase::Asleep) {
+        show_emotion(avatar::Emotion::Sleepy);
+        avatar.setSpeech("Zzz…");
+        stackchan.motion().movePitchWithSpeed(0, 80);
+    }
+}
+
+// A reaction ends by restoring the face and the pose from before it. Starting
+// over forgets them, so that they do not replace what the Mac has asked for
+// since. While the microphone is on, the head stays still.
+void AppMacLink::restart_pet_reaction(const Snapshot& snapshot)
+{
+    auto& stackchan = GetStackChan();
+    stackchan.removeModifier(_pet_modifier_id);
+    _pet_modifier_id = -1;
+    if (snapshot.listen != ListenState::Listening) {
+        _pet_modifier_id = stackchan.addModifier(std::make_unique<HeadPetModifier>());
+    }
+    show_emotion(snapshot.emotion);
+}
+
+void AppMacLink::update_led(const Snapshot& snapshot)
+{
+    const uint32_t color = snapshot.listen == ListenState::Listening ? _led_listening : _has_voice ? _led_speaking : 0;
+    if (color == _led_color) {
+        return;
+    }
+    _led_color = color;
+    GetHAL().setRgbColor(0, color >> 16, color >> 8, color);
+    GetHAL().refreshRgb();
 }
