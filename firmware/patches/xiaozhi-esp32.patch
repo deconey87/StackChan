@@ -1,5 +1,5 @@
 diff --git a/main/application.cc b/main/application.cc
-index 31de2051..cec5df82 100644
+index 31de2051..422c01ca 100644
 --- a/main/application.cc
 +++ b/main/application.cc
 @@ -1,4 +1,5 @@
@@ -162,6 +162,17 @@ index 31de2051..cec5df82 100644
      ESP_LOGI(TAG, "Abort speaking");
      aborted_ = true;
      if (protocol_) {
+@@ -1206,6 +1213,10 @@ void Application::Reboot() {
+ }
+ 
+ bool Application::UpgradeFirmware(const std::string& url, const std::string& version) {
++#ifndef CONFIG_STACKCHAN_AGENT_FIRMWARE_UPDATE
++    ESP_LOGW(TAG, "Firmware update is disabled in this build, version: %s", version.c_str());
++    return false;
++#endif
+     auto& board = Board::GetInstance();
+     auto display = board.GetDisplay();
+ 
 diff --git a/main/application.h b/main/application.h
 index f2b9a002..68f01d13 100644
 --- a/main/application.h

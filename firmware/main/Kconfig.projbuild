@@ -11,7 +11,32 @@ config STACKCHAN_SERVER_URL
 
 endmenu
 
+menu "Mac.Link"
+
+config STACKCHAN_MAC_LINK_URL
+    string "WebSocket URL of the Mac"
+    default ""
+    help
+        For example ws://my-mac.local:8765/device. Set it in the git-ignored
+        sdkconfig.defaults.local. `bun run setup` in mac-link/ does this.
+
+config STACKCHAN_MAC_LINK_TOKEN
+    string "Token shared with the Mac"
+    default ""
+    help
+        Keep it in the git-ignored sdkconfig.defaults.local.
+
+endmenu
+
 menu "Xiaozhi Assistant"
+
+config STACKCHAN_AGENT_FIRMWARE_UPDATE
+    bool "Let AI.AGENT update the firmware without asking"
+    default n
+    help
+        When disabled, AI.AGENT ignores new and forced firmware versions as well
+        as upgrade requests from the server, because an official firmware would
+        replace this customized one. SETUP can still update the firmware.
 
 config STACKCHAN_AI_AUDIO_TRIAL
     bool "Try WebSocket playback and 80 ms I2S buffers on StackChan"

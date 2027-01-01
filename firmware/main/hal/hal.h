@@ -321,6 +321,22 @@ public:
      * audio service. Dropped while the speaker is already playing.
      */
     void playPcm(std::vector<int16_t> samples);
+    /**
+     * @brief Turn the speaker on at the saved volume for a stream of mono PCM at getSpeakerSampleRate().
+     * @return false while something else is playing. Otherwise closeSpeaker() has to follow.
+     */
+    bool openSpeaker();
+    // Blocks until the samples fit into the DMA buffers.
+    void writeSpeaker(std::vector<int16_t>& samples);
+    void closeSpeaker();
+    /**
+     * @brief Turn the microphone on for mono PCM at getSpeakerSampleRate().
+     * @return false while something is playing or recording. Otherwise closeMicrophone() has to follow.
+     */
+    bool openMicrophone();
+    // Blocks until the vector is filled.
+    bool readMicrophone(std::vector<int16_t>& samples);
+    void closeMicrophone();
 
 private:
     bool _xiaozhi_start_requested = false;

@@ -1,0 +1,20 @@
+{
+  "name": "mac-link",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "bun src/setup.ts",
+    "start": "bun src/main.ts",
+    "chat": "bun src/chat.ts",
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "zod": "4.6.7"
+  }
+}

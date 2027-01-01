@@ -43,6 +43,8 @@ extern "C" void app_main(void)
         hal_toggles::register_app_id(hal_toggles::App::Dance, GetMooncake().installApp(std::make_unique<AppDance>()));
         GetMooncake().installApp(std::make_unique<AppPomodoro>());
         GetMooncake().installApp(std::make_unique<AppSetup>());
+        // Keep after the apps above, requestWarmReboot() refers to them by position
+        GetMooncake().installApp(std::make_unique<AppMacLink>());
 
         // Main loop
         while (1) {
