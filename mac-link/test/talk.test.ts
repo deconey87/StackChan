@@ -263,3 +263,19 @@ test("a tap stops the reading", async () => {
   await Bun.sleep(5);
   expect({ isAborted, read, outcomes }).toEqual({ isAborted: true, read: ["一。"], outcomes: [] });
 });
+
+test("a failure stops the reading", async () => {
+  const { talk, sent, outcome } = start((message, send, close) => {
+    if (!isQuestion(message)) return;
+    send(words("一。"));
+    setTimeout(() => close("gone"), 5);
+  });
+  const { promise: pcm, resolve } = Promise.withResolvers<Uint8Array>();
+  talk.changeVoice({ reader: { synthesize: () => pcm } });
+  const failed = outcome();
+  talk.tell("a");
+  expect((await failed).type).toBe("failed");
+  resolve(new Uint8Array(2));
+  await Bun.sleep(1);
+  expect(sent).not.toContainEqual(["open", 40]);
+});

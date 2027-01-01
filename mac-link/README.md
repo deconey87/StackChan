@@ -103,7 +103,7 @@ bun run chat
 
 安全のための判定で断られた発言は、API が別のモデルで自動的に答え直すことがあります。
 
-## Gemini と声で会話する（試作）
+## Gemini と声で会話する
 
 `bun run gemini` では、Gemini Live が StackChan のマイクの声を直接聞き、自分の声で答えます。macOS の音声認識と Kyoko の声、Claude は使いません。タップして話す操作は `bun run chat` と同じで、本体の書き換えは要りません。
 

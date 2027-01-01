@@ -70,6 +70,7 @@ export function createTalk(
 
   /** StackChan looks busy until it gets a text, so every question ends with one. */
   function apologize(outcome: TalkOutcome, text: string) {
+    readingStop.abort();
     endSpeech();
     link.sendText(text);
     onOutcome(outcome);
