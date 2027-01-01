@@ -40,6 +40,7 @@ std::optional<Message> parse_message(std::string_view raw)
     if (type == "hello" && doc["v"].is<uint32_t>()) {
         message.type    = Message::Type::Hello;
         message.version = doc["v"].as<uint32_t>();
+        message.listens = doc["listen"] | false;
         return message;
     }
     if (type == "pong") {
@@ -125,6 +126,21 @@ std::string make_audio(const SpeechBuffer::Status& status)
     }
     return R"({"type":"audio","id":)" + std::to_string(status.id) + R"(,"played":)" +
            std::to_string(status.played_bytes) + R"(,"state":")" + state + "\"}";
+}
+
+std::string make_mic_start(uint32_t id)
+{
+    return R"({"type":"mic_start","id":)" + std::to_string(id) + "}";
+}
+
+std::string make_mic_end(uint32_t id)
+{
+    return R"({"type":"mic_end","id":)" + std::to_string(id) + "}";
+}
+
+std::string make_mic_cancel(uint32_t id, const char* reason)
+{
+    return R"({"type":"mic_cancel","id":)" + std::to_string(id) + R"(,"reason":")" + reason + "\"}";
 }
 
 std::string make_ping()

@@ -30,7 +30,8 @@ public:
 
 private:
     std::unique_ptr<mac_link::MacLinkClient> _client;
-    mac_link::LinkState _shown_state = mac_link::LinkState::WifiConnecting;
+    mac_link::LinkState _shown_state    = mac_link::LinkState::WifiConnecting;
+    mac_link::ListenState _shown_listen = mac_link::ListenState::Off;
     uint32_t _shown_text_revision    = 0;
     uint32_t _shown_emotion_revision = 0;
     uint32_t _done_head_revision     = 0;
@@ -47,7 +48,7 @@ private:
     std::unique_ptr<uitk::lvgl_cpp::Label> _status;
 
     void build_view();
-    void show_state(mac_link::LinkState state);
+    void show_state(mac_link::LinkState state, mac_link::ListenState listen);
     void show_speech(const std::string& text);
     void update_speech();
     void update_voice(const mac_link::Snapshot& snapshot);

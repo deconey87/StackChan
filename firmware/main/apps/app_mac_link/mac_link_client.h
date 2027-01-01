@@ -21,6 +21,13 @@ enum class LinkState {
     Failed,
 };
 
+enum class ListenState {
+    Off,        // Taps are only reported
+    Ready,      // A tap starts the microphone
+    Listening,  // The microphone is on
+    Thinking,   // The Mac works on an answer
+};
+
 struct HeadCommand {
     bool stop = true;
     int yaw   = 0;  // Degrees
@@ -29,7 +36,8 @@ struct HeadCommand {
 
 // Only the latest value of each kind is kept. A changed revision marks a new one.
 struct Snapshot {
-    LinkState state = LinkState::WifiConnecting;
+    LinkState state    = LinkState::WifiConnecting;
+    ListenState listen = ListenState::Off;
     std::string text;
     uint32_t text_revision = 0;
     stackchan::avatar::Emotion emotion = stackchan::avatar::Emotion::Neutral;

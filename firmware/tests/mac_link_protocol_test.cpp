@@ -29,8 +29,11 @@ std::string text_message(const std::string& text)
 
 int main()
 {
-    const auto hello = parse_message(R"({"type":"hello","v":3})");
-    expect(hello && hello->type == Message::Type::Hello && hello->version == 3, "hello");
+    const auto hello = parse_message(R"({"type":"hello","v":4})");
+    expect(hello && hello->type == Message::Type::Hello && hello->version == 4 && !hello->listens, "hello");
+
+    const auto listens = parse_message(R"({"type":"hello","v":4,"listen":true})");
+    expect(listens && listens->listens, "hello of a Mac that listens");
 
     const auto text = parse_message(text_message("こんにちは"));
     expect(text && text->type == Message::Type::Text && text->id == 7 && text->text == "こんにちは", "text");
@@ -85,7 +88,7 @@ int main()
     const std::string buffer = R"({"type":"pong"}garbage)";
     expect(parse_message(std::string_view(buffer).substr(0, 15)).has_value(), "length is respected");
 
-    expect(make_hello() == R"({"type":"hello","v":3})", "make hello");
+    expect(make_hello() == R"({"type":"hello","v":4})", "make hello");
     expect(make_ack(3) == R"({"type":"ack","id":3})", "make ack");
     expect(make_tap(2) == R"({"type":"tap","count":2})", "make tap");
     expect(make_audio({6, SpeechBuffer::State::Playing, 960}) ==
@@ -93,6 +96,9 @@ int main()
            "make audio");
     expect(make_audio({6, SpeechBuffer::State::Failed, 0}) == R"({"type":"audio","id":6,"played":0,"state":"failed"})",
            "make failed audio");
+    expect(make_mic_start(1) == R"({"type":"mic_start","id":1})", "make mic start");
+    expect(make_mic_end(1) == R"({"type":"mic_end","id":1})", "make mic end");
+    expect(make_mic_cancel(1, "no-voice") == R"({"type":"mic_cancel","id":1,"reason":"no-voice"})", "make mic cancel");
     expect(make_ping() == R"({"type":"ping"})", "make ping");
     return 0;
 }

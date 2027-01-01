@@ -124,11 +124,15 @@ void AppMacLink::onRunning()
 
     LvglLockGuard lock;
 
-    if (snapshot.state != _shown_state) {
-        if (_shown_state == LinkState::Connected) {
+    if (snapshot.state != _shown_state || snapshot.listen != _shown_listen) {
+        if (_shown_state == LinkState::Connected && snapshot.state != LinkState::Connected) {
             GetStackChan().motion().stop();
         }
-        show_state(snapshot.state);
+        // The last answer is over when the next question begins.
+        if (snapshot.listen == ListenState::Listening) {
+            _speech_duration_ms = 1;
+        }
+        show_state(snapshot.state, snapshot.listen);
     }
     if (snapshot.text_revision != _shown_text_revision) {
         _shown_text_revision = snapshot.text_revision;
@@ -190,9 +194,10 @@ void AppMacLink::build_view()
     _tap_area->onClick().connect([this]() { _client->tap(); });
 
     _status = std::make_unique<Label>(panel);
-    _status->setTextFont(&lv_font_montserrat_16);
+    _status->setRadius(12);
+    _status->setPadding(2, 2, 12, 12);
     _status->align(LV_ALIGN_TOP_MID, 0, 6);
-    show_state(LinkState::WifiConnecting);
+    show_state(LinkState::WifiConnecting, ListenState::Off);
 
     // No idle motion: the head moves only when the Mac asks.
     auto& stackchan = GetStackChan();
@@ -201,11 +206,32 @@ void AppMacLink::build_view()
     _blink_modifier_id = stackchan.addModifier(std::make_unique<BlinkModifier>());
 }
 
-void AppMacLink::show_state(LinkState state)
+void AppMacLink::show_state(LinkState state, ListenState listen)
 {
-    _shown_state = state;
-    _status->setTextColor(lv_color_hex(state_color(state)));
-    _status->setText(state_text(state));
+    _shown_state  = state;
+    _shown_listen = listen;
+    // Nobody should miss that the microphone is on.
+    _status->setBgColor(lv_color_hex(0xD92D20));
+    _status->setBgOpa(listen == ListenState::Listening ? LV_OPA_COVER : LV_OPA_TRANSP);
+    _status->setTextFont(listen == ListenState::Off ? &lv_font_montserrat_16 : _text_font->font());
+    switch (listen) {
+        case ListenState::Off:
+            _status->setTextColor(lv_color_hex(state_color(state)));
+            _status->setText(state_text(state));
+            break;
+        case ListenState::Ready:
+            _status->setTextColor(lv_color_hex(state_color(state)));
+            _status->setText("タップして話す");
+            break;
+        case ListenState::Listening:
+            _status->setTextColor(lv_color_hex(0xFFFFFF));
+            _status->setText("聞いています");
+            break;
+        case ListenState::Thinking:
+            _status->setTextColor(lv_color_hex(0xFFD166));
+            _status->setText("考えています");
+            break;
+    }
 }
 
 void AppMacLink::show_speech(const std::string& text)

@@ -5,6 +5,7 @@
  */
 #include "mac_link_client.h"
 #include "mac_link_protocol.h"
+#include "microphone.h"
 #include "speech_player.h"
 #include <hal/hal.h>
 #include <hal/utils/local_network/avatar_socket.h>
@@ -35,6 +36,9 @@ static constexpr size_t MaxPendingMessages   = 8;
 static constexpr size_t MaxPendingAudioBytes = 2 * SpeechWindowBytes;
 static constexpr uint32_t AudioReportBytes   = SpeechWindowBytes / 10;
 static constexpr uint32_t AudioTimeoutMs     = 5000;
+static constexpr size_t MicFrameBytes        = 1920;
+// The Mac answers every recording, unless something went wrong there.
+static constexpr uint32_t ThinkingTimeoutMs  = 90000;
 
 struct Incoming {
     std::string data;
@@ -48,6 +52,12 @@ struct MacLinkClient::State {
     std::vector<Incoming> inbox;
     size_t inbox_audio_bytes = 0;
     SpeechPlayer player;
+    // Only the client task uses these.
+    Microphone microphone;
+    uint32_t mic_id           = 0;
+    bool mic_active           = false;
+    bool mic_announced        = false;
+    uint32_t thinking_since   = 0;
 
     std::atomic<bool> stopping{false};
     std::atomic<bool> running{false};
@@ -61,6 +71,18 @@ struct MacLinkClient::State {
             mclog::tagInfo(_tag, "state {} -> {}", static_cast<int>(snapshot.state), static_cast<int>(state));
             snapshot.state = state;
         }
+    }
+
+    void set(ListenState listen)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        snapshot.listen = listen;
+    }
+
+    ListenState listen_state() const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return snapshot.listen;
     }
 
     void receive(const char* data, size_t len, bool binary)
@@ -111,6 +133,9 @@ struct MacLinkClient::State {
             case Message::Type::Text:
                 snapshot.text = message.text;
                 snapshot.text_revision++;
+                if (snapshot.listen == ListenState::Thinking) {
+                    snapshot.listen = ListenState::Ready;
+                }
                 break;
             case Message::Type::Face:
                 snapshot.emotion = message.emotion;
@@ -124,6 +149,10 @@ struct MacLinkClient::State {
                 snapshot.head = {};
                 snapshot.head_revision++;
                 player.buffer().stop(SpeechBuffer::State::Stopped);
+                microphone.cancel();
+                if (snapshot.listen == ListenState::Thinking) {
+                    snapshot.listen = ListenState::Ready;
+                }
                 break;
             case Message::Type::AudioStart:
                 player.buffer().begin(message.id, message.volume);
@@ -137,6 +166,8 @@ struct MacLinkClient::State {
         }
     }
 
+    void listen_on_tap();
+    void send_recording(local_network::AvatarSocket& socket);
     bool start_wifi();
     void run();
     bool serve(local_network::AvatarSocket& socket);
@@ -198,6 +229,9 @@ void MacLinkClient::State::run()
             socket.OnData([this](const char* data, size_t len, bool binary) { receive(data, len, binary); });
             if (socket.Connect(CONFIG_STACKCHAN_MAC_LINK_URL)) {
                 was_connected = serve(socket);
+                microphone.stop();
+                mic_active = false;
+                set(ListenState::Off);
                 player.buffer().stop(SpeechBuffer::State::Stopped);
             }
         }
@@ -209,6 +243,56 @@ void MacLinkClient::State::run()
         wait(retry_ms);
     }
     player.stop();
+}
+
+void MacLinkClient::State::listen_on_tap()
+{
+    if (mic_active) {
+        microphone.finish();
+    } else if (listen_state() == ListenState::Ready) {
+        // StackChan must not hear itself. The microphone waits for the speaker.
+        player.buffer().stop(SpeechBuffer::State::Stopped);
+        mic_active    = true;
+        mic_announced = false;
+        mic_id++;
+        microphone.start();
+    }
+}
+
+void MacLinkClient::State::send_recording(local_network::AvatarSocket& socket)
+{
+    if (!mic_active) {
+        return;
+    }
+    const auto mic = microphone.state();
+    if (mic == Microphone::State::Opening) {
+        return;
+    }
+    if (!mic_announced) {
+        mic_announced = true;
+        set(ListenState::Listening);
+        socket.Send(make_mic_start(mic_id));
+    }
+    const auto sound = microphone.take();
+    for (size_t sent = 0; sent < sound.size(); sent += MicFrameBytes) {
+        socket.SendBinary(reinterpret_cast<const uint8_t*>(sound.data()) + sent,
+                          std::min(MicFrameBytes, sound.size() - sent));
+    }
+    if (mic == Microphone::State::Listening) {
+        return;
+    }
+
+    mic_active = false;
+    if (mic == Microphone::State::Ended) {
+        thinking_since = GetHAL().millis();
+        set(ListenState::Thinking);
+        socket.Send(make_mic_end(mic_id));
+        return;
+    }
+    set(ListenState::Ready);
+    socket.Send(make_mic_cancel(mic_id, mic == Microphone::State::NoVoice     ? "no-voice"
+                                        : mic == Microphone::State::Cancelled ? "stopped"
+                                                                              : "failed"));
 }
 
 // Returns whether the Mac accepted this device before the link ended.
@@ -245,6 +329,7 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
                 ready     = true;
                 sent_taps = taps;
                 set(LinkState::Connected);
+                set(message->listens ? ListenState::Ready : ListenState::Off);
             } else if (message->type != Message::Type::Pong && ready) {
                 apply(*message);
                 mclog::tagInfo(_tag, "command received, id: {}", message->id);
@@ -260,8 +345,13 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
         const uint32_t tap_count = taps;
         if (ready && tap_count != sent_taps) {
             sent_taps = tap_count;
-            socket.Send(make_tap(tap_count));
+            if (listen_state() == ListenState::Off) {
+                socket.Send(make_tap(tap_count));
+            } else {
+                listen_on_tap();
+            }
         }
+        send_recording(socket);
 
         const uint32_t now = GetHAL().millis();
         // The Mac sends more as soon as it learns what has been played.
@@ -273,6 +363,9 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
             }
             reported = speech;
             socket.Send(make_audio(speech));
+        }
+        if (listen_state() == ListenState::Thinking && now - thinking_since >= ThinkingTimeoutMs) {
+            set(ListenState::Ready);
         }
         if (now - last_audio >= AudioTimeoutMs) {
             player.buffer().stop(SpeechBuffer::State::Failed);

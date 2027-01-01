@@ -57,3 +57,12 @@ target_include_directories(speech_buffer_test PRIVATE ../main)
 target_compile_features(speech_buffer_test PRIVATE cxx_std_17)
 target_compile_options(speech_buffer_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME speech_buffer_test COMMAND $<TARGET_FILE:speech_buffer_test>)
+
+add_executable(voice_detector_test
+    voice_detector_test.cpp
+    ../main/apps/app_mac_link/voice_detector.cpp
+)
+target_include_directories(voice_detector_test PRIVATE ../main)
+target_compile_features(voice_detector_test PRIVATE cxx_std_17)
+target_compile_options(voice_detector_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME voice_detector_test COMMAND $<TARGET_FILE:voice_detector_test>)

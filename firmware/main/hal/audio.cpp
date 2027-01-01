@@ -32,8 +32,9 @@ struct MicTestFrame {
     int16_t reference;
 };
 
-// One owner at a time, so nobody closes the speaker under another user.
-enum class SpeakerOwner { None, Chime, MicTest, Stream };
+// One owner at a time, so nobody closes the speaker under another user and the
+// microphone does not record it.
+enum class SpeakerOwner { None, Chime, MicTest, Stream, Microphone };
 std::atomic<SpeakerOwner> _speaker_owner{SpeakerOwner::None};
 
 bool _claim_speaker(SpeakerOwner owner)
@@ -263,5 +264,42 @@ void Hal::writeSpeaker(std::vector<int16_t>& samples)
 void Hal::closeSpeaker()
 {
     Board::GetInstance().GetAudioCodec()->EnableOutput(false);
+    _speaker_owner.store(SpeakerOwner::None);
+}
+
+bool Hal::openMicrophone()
+{
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    if (!audio_codec || audio_codec->input_sample_rate() != audio_codec->output_sample_rate() ||
+        !_claim_speaker(SpeakerOwner::Microphone)) {
+        return false;
+    }
+    // Both are already on while the AI agent's audio service uses them.
+    if (audio_codec->input_enabled() || audio_codec->output_enabled()) {
+        _speaker_owner.store(SpeakerOwner::None);
+        return false;
+    }
+    audio_codec->EnableInput(true);
+    return true;
+}
+
+bool Hal::readMicrophone(std::vector<int16_t>& samples)
+{
+    auto audio_codec      = Board::GetInstance().GetAudioCodec();
+    const size_t channels = std::max(audio_codec->input_channels(), 1);
+    // The other channel is the echo reference.
+    std::vector<int16_t> input(samples.size() * channels);
+    if (!audio_codec->InputData(input)) {
+        return false;
+    }
+    for (size_t i = 0; i < samples.size(); ++i) {
+        samples[i] = input[i * channels];
+    }
+    return true;
+}
+
+void Hal::closeMicrophone()
+{
+    Board::GetInstance().GetAudioCodec()->EnableInput(false);
     _speaker_owner.store(SpeakerOwner::None);
 }
