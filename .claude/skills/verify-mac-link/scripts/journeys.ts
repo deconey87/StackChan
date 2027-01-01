@@ -374,6 +374,8 @@ export const journeys: Record<string, Journey> = {
         if (s.instructions.includes("なのだ")) throw new Error("Puck talks like ずんだもん");
       });
       await check("gemini-voices", async () => {
+        s.type("/voices robot");
+        await s.expect("terminal", "「robot」に合う Gemini の声がありません（全 2 種類）");
         s.type("/voices");
         await s.expect("terminal", "  1. Cute: high pitch / A playful voice");
         s.type("/voice 1");

@@ -127,7 +127,7 @@ bun run gemini
 | 入力 | 動き |
 |---|---|
 | `/voices` | VOICEVOX の声と、Gemini の可愛い声の候補を10個出す |
-| `/voices playful` | Gemini の2,000種類以上の声から、名前や説明に含まれる英語で探す |
+| `/voices playful` | Gemini の2,000種類以上の声から、名前、性格、用途、説明に含まれる英語で探す。見つからなければ、探せる言葉の例を出す |
 | `/voice 3` | `/voices` で出た3番の声にする |
 | `/voice Puck` | Gemini の別の声にする。[一覧](https://ai.google.dev/gemini-api/docs/speech-generation)にある名前を使える |
 | `/style 早口で元気いっぱいに` | Gemini の声の出し方を言葉で指示する |

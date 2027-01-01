@@ -103,9 +103,14 @@ function greet() {
 
 async function listGeminiVoices(words: string) {
   try {
-    const found = await geminiVoices.find(words);
+    const found = await (words ? geminiVoices.search(words) : geminiVoices.recommend());
     candidates = found.slice(0, SHOWN_VOICES);
-    if (!found.length) return console.log(`「${words}」に合う Gemini の声がありません。説明は英語なので、playful や child のような英語で探してください`);
+    if (!found.length) {
+      const { total, traits, example } = await geminiVoices.vocabulary();
+      console.log(`${words ? `「${words}」に合う` : "高めの"} Gemini の声がありません（全 ${total} 種類）`);
+      if (traits.length) return console.log(`探せる言葉の例: ${traits.slice(0, 40).join("、")}`);
+      return console.log(`声の特徴を表す言葉が一覧にありません。届いた内容の例: ${example}`);
+    }
     console.log(`Gemini の声（${words ? `「${words}」に合う` : "高めの"} ${found.length} 種類から、可愛い声を表す言葉が多い順）:`);
     for (const [index, { id, about }] of candidates.entries()) console.log(`  ${index + 1}. ${id}: ${about}`);
     console.log("/voice 1 のように番号で試せます。/voices playful のように英語でも探せます。");
