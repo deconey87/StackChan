@@ -19,7 +19,7 @@ export function startGeminiApi(log: (entry: object) => void) {
     async fetch(request, server) {
       const { pathname, searchParams } = new URL(request.url);
       if (pathname === "/speakers")
-        return Response.json([{ name: "ずんだもん", styles: [{ name: "ノーマル", id: 3, type: "talk" }] }]);
+        return Response.json([{ name: "ずんだもん", styles: [{ name: "ノーマル", id: 3, type: "streaming_talk" }] }]);
       if (pathname === "/audio_query") return Response.json({ text: searchParams.get("text") });
       if (pathname === "/synthesis") {
         const { text } = (await request.json()) as { text: string };

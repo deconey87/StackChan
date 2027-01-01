@@ -3,7 +3,7 @@ import { pcmFromWav, type Voice } from "./voice";
 
 export const DEFAULT_VOICEVOX_URL = "http://127.0.0.1:50021";
 
-type Character = { name: string; styles: { name: string; id: number; type?: string }[] };
+type Character = { name: string; styles: { name: string; id: number }[] };
 export type VoicevoxStyle = { name: string; label: string; id: number };
 
 const simplify = (text: string) => text.replace(/[\s（）()・]/g, "").toLowerCase();
@@ -20,12 +20,8 @@ export function createVoicevox(url = DEFAULT_VOICEVOX_URL) {
   }
 
   async function characters(): Promise<Character[]> {
-    const all = (await (await call("/speakers", {})).json()) as Character[];
-    // Singing styles cannot read a text.
-    return all.map(({ name, styles }) => ({
-      name,
-      styles: styles.filter(({ type }) => !type || type === "talk"),
-    }));
+    // The engine leaves out the styles that can only sing.
+    return (await (await call("/speakers", {})).json()) as Character[];
   }
 
   return {
