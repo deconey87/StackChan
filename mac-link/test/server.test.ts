@@ -27,12 +27,13 @@ function queue<T>() {
   };
 }
 
-function start() {
+function start(listen = false) {
   const events = queue<LinkEvent>();
   const link = startLinkServer({
     token: TOKEN,
     port: 0,
     hostname: "127.0.0.1",
+    listen,
     onEvent: events.push,
   });
   cleanups.push(link.stop);
@@ -58,10 +59,10 @@ async function connect(url: string) {
   return { ws, messages, closed, send };
 }
 
-async function connectReady(url: string, v = 3) {
+async function connectReady(url: string, v = 4, listen = false) {
   const device = await connect(url);
   device.send({ type: "hello", v });
-  expect(await device.messages.next()).toEqual({ type: "hello", v });
+  expect(await device.messages.next()).toEqual({ type: "hello", v, ...(listen && { listen }) });
   return device;
 }
 
@@ -109,7 +110,7 @@ test("broken messages are ignored and the link survives", async () => {
 test("another protocol version is closed", async () => {
   const { url } = start();
   const device = await connect(url);
-  device.send({ type: "hello", v: 4 });
+  device.send({ type: "hello", v: 5 });
   expect(await device.closed).toBe(1002);
 });
 
@@ -229,6 +230,53 @@ test("firmware without sound and bad sound are refused", async () => {
     expect(link.sendSpeech(pcm, volume)).toEqual({ ok: false, reason: "invalid" });
 });
 
+test("a recording arrives in order, and the speaker waits for it", async () => {
+  const { link, events, url } = start(true);
+  const device = await connectReady(url, 4, true);
+  await events.next();
+  device.ws.send(new Uint8Array([9, 9]));
+  device.send({ type: "mic_start", id: 1 });
+  expect(await events.next()).toEqual({ type: "listening" });
+  expect(link.canSpeak()).toBe(false);
+  expect(link.sendSpeech(new Uint8Array(2), 1)).toEqual({ ok: false, reason: "listening" });
+  device.ws.send(new Uint8Array([1, 2]));
+  device.ws.send(new Uint8Array([3, 4]));
+  device.send({ type: "mic_end", id: 7 });
+  device.send({ type: "mic_end", id: 1 });
+  const event = await events.next();
+  expect(event.type === "recording" && [...event.pcm]).toEqual([1, 2, 3, 4]);
+  expect(link.canSpeak()).toBe(true);
+
+  device.send({ type: "mic_start", id: 2 });
+  await events.next();
+  device.send({ type: "mic_cancel", id: 2, reason: "no-voice" });
+  expect(await events.next()).toEqual({ type: "recording-cancelled", reason: "no-voice" });
+});
+
+test("a recording that is too long or cut off is dropped", async () => {
+  const { link, events, url } = start(true);
+  const device = await connectReady(url, 4, true);
+  await events.next();
+  device.send({ type: "mic_start", id: 1 });
+  await events.next();
+  for (let i = 0; i < 241; i++) device.ws.send(new Uint8Array(4000));
+  expect(await events.next()).toEqual({ type: "recording-cancelled", reason: "failed" });
+  device.send({ type: "mic_end", id: 1 });
+  device.send({ type: "mic_start", id: 2 });
+  expect(await events.next()).toEqual({ type: "listening" });
+  device.ws.close();
+  expect(await events.next()).toEqual({ type: "disconnected" });
+  await connectReady(url, 4, true);
+  expect(link.canSpeak()).toBe(true);
+});
+
+test("older firmware is not asked to listen", async () => {
+  const { link, url } = start(true);
+  await connectReady(url, 3);
+  expect(link.canListen()).toBe(false);
+  expect(link.canSpeak()).toBe(true);
+});
+
 test("parseCommand reads lines typed in the terminal", () => {
   expect(parseCommand(" こんにちは ")).toEqual({ type: "text", text: "こんにちは" });
   expect(parseCommand("/Happy")).toEqual({ type: "face", emotion: "happy" });
@@ -262,7 +310,7 @@ test("the handshake sent by the firmware is accepted", async () => {
 
 test("parseFromDevice accepts only known shapes", () => {
   expect(parseFromDevice('{"type":"ack","id":3}')).toEqual({ type: "ack", id: 3 });
-  for (const raw of ["null", "[]", "1", "{}", '{"type":"ack"}', '{"type":"tap","count":-1}', '{"type":"audio","id":1,"played":1}', '{"type":"audio","id":1,"played":1,"state":"x"}', '{"type":"x"}'])
+  for (const raw of ["null", "[]", "1", "{}", '{"type":"ack"}', '{"type":"tap","count":-1}', '{"type":"mic_start"}', '{"type":"mic_cancel","id":1,"reason":"x"}', '{"type":"audio","id":1,"played":1}', '{"type":"audio","id":1,"played":1,"state":"x"}', '{"type":"x"}'])
     expect(parseFromDevice(raw)).toBeNull();
 });
 

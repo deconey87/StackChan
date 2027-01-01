@@ -17,6 +17,10 @@ const RULES = `返事は小さな画面の吹き出しに1行で出ます。
 - emotion は気持ちに合うものを選ぶ。特になければ neutral。
 - head はふだん none。考えるときは up、照れたり迷ったりしたら left か right、相手に向き直るときは center。左右は自分から見た向き。`;
 
+const HEARING = `相手の言葉は、音声認識で文字にしたものかもしれません。
+- 聞き間違いらしい言葉は、話の流れから読み取る。「スタッフちゃん」など、スタックチャンに似た言葉は自分の名前と考える。
+- 意味がわからないときは、短く聞き返す。`;
+
 const SIGN_IN =
   "ターミナルで `ant auth login` を実行してサインインするか、ANTHROPIC_API_KEY を設定してください";
 
@@ -66,7 +70,7 @@ export type ClaudeOptions = {
 export function createClaudeBrain(options: ClaudeOptions): Brain {
   // Without arguments the SDK finds the sign-in or the key on its own.
   const client = options.client ?? new Anthropic({ timeout: 60_000 });
-  const system = `${options.persona.trim()}\n\n${RULES}`;
+  const system = `${options.persona.trim()}\n\n${RULES}\n\n${HEARING}`;
 
   return {
     async think(history: readonly Turn[], user: string): Promise<Thought> {

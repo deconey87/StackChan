@@ -1,11 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import {
+  type CancelReason,
   DEVICE_PATH,
   EMOTIONS,
   type Emotion,
   HEAD_LIMITS,
   type HeadPose,
+  MAX_RECORDING_BYTES,
+  MAX_RECORDING_MS,
   MAX_TEXT_CHARS,
   MIN_PROTOCOL_VERSION,
   MAX_VOLUME,
@@ -23,6 +26,10 @@ export type LinkEvent =
   | { type: "ack"; id: number }
   | { type: "tap"; count: number }
   | { type: "speech"; id: number; state: Exclude<SpeechState, "playing"> }
+  | { type: "listening" }
+  /** 16-bit mono PCM at SPEECH_SAMPLE_RATE. The device waits for a text. */
+  | { type: "recording"; pcm: Uint8Array }
+  | { type: "recording-cancelled"; reason: CancelReason }
   | { type: "ignored"; reason: string };
 
 export type SendResult =
@@ -34,12 +41,15 @@ export type SendError =
   | "empty"
   | "too-long"
   | "invalid"
+  | "listening"
   | "old-firmware";
 
 export type LinkServerOptions = {
   token: string;
   port: number;
   hostname?: string;
+  /** Asks the device to record after a tap. */
+  listen?: boolean;
   onEvent?: (event: LinkEvent) => void;
 };
 
@@ -51,6 +61,7 @@ type Command =
   | ({ type: "head" } & HeadPose)
   | { type: "stop" };
 type Speech = { id: number; pcm: Uint8Array; sent: number };
+type Recording = { id: number; frames: Uint8Array[]; bytes: number; timer: Timer };
 type Socket = ServerWebSocket<Session>;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -62,6 +73,7 @@ export function startLinkServer(options: LinkServerOptions) {
   let device: Socket | null = null;
   let nextId = 1;
   let speech: Speech | null = null;
+  let recording: Recording | null = null;
 
   const send = (ws: Socket, message: ToDevice) =>
     ws.send(JSON.stringify(message));
@@ -88,6 +100,25 @@ export function startLinkServer(options: LinkServerOptions) {
     if (sent === pcm.length) send(ws, { type: "audio_end", id });
   }
 
+  function endRecording(): Recording | null {
+    const ended = recording;
+    if (ended) clearTimeout(ended.timer);
+    recording = null;
+    return ended;
+  }
+
+  function failRecording() {
+    if (endRecording()) emit({ type: "recording-cancelled", reason: "failed" });
+  }
+
+  function receiveSound(frame: Uint8Array) {
+    // What is still under way after a failure
+    if (!recording) return;
+    recording.bytes += frame.length;
+    if (recording.bytes > MAX_RECORDING_BYTES) failRecording();
+    else recording.frames.push(Uint8Array.from(frame));
+  }
+
   const server = Bun.serve<Session>({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port,
@@ -105,7 +136,11 @@ export function startLinkServer(options: LinkServerOptions) {
       // The device pings every 5 seconds, so a silent link is a dead one.
       idleTimeout: 20,
       message(ws, raw) {
-        const message = typeof raw === "string" ? parseFromDevice(raw) : null;
+        if (typeof raw !== "string") {
+          if (ws === device) receiveSound(raw);
+          return;
+        }
+        const message = parseFromDevice(raw);
         if (!message) {
           emit({ type: "ignored", reason: "unknown message" });
           return;
@@ -122,8 +157,10 @@ export function startLinkServer(options: LinkServerOptions) {
           const previous = device;
           device = ws;
           speech = null;
+          endRecording();
           previous?.close(1000, "replaced");
-          send(ws, { type: "hello", v: message.v });
+          const listen = options.listen && message.v >= 4;
+          send(ws, { type: "hello", v: message.v, ...(listen && { listen }) });
           emit({ type: "connected" });
           return;
         }
@@ -138,6 +175,17 @@ export function startLinkServer(options: LinkServerOptions) {
           }
           speech = null;
           emit({ type: "speech", id: message.id, state: message.state });
+        } else if (message.type === "mic_start") {
+          endRecording();
+          const timer = setTimeout(failRecording, MAX_RECORDING_MS);
+          recording = { id: message.id, frames: [], bytes: 0, timer };
+          emit({ type: "listening" });
+        } else if (message.type === "mic_end" || message.type === "mic_cancel") {
+          if (message.id !== recording?.id) return;
+          const ended = endRecording();
+          if (message.type === "mic_cancel")
+            emit({ type: "recording-cancelled", reason: message.reason });
+          else if (ended) emit({ type: "recording", pcm: Buffer.concat(ended.frames) });
         }
         else emit(message);
       },
@@ -145,6 +193,7 @@ export function startLinkServer(options: LinkServerOptions) {
         if (ws !== device) return;
         device = null;
         speech = null;
+        endRecording();
         emit({ type: "disconnected" });
       },
     },
@@ -153,11 +202,14 @@ export function startLinkServer(options: LinkServerOptions) {
   return {
     port: server.port,
     isConnected: () => device !== null,
-    canSpeak: () => device !== null && device.data.version >= 3,
+    canListen: () => device !== null && device.data.version >= 4,
+    /** The speaker stays off while the microphone is on. */
+    canSpeak: () => device !== null && device.data.version >= 3 && !recording,
     /** Plays 16-bit mono PCM and replaces a speech in progress. */
     sendSpeech(pcm: Uint8Array, volume: number): SendResult {
       if (!device) return { ok: false, reason: "not-connected" };
       if (device.data.version < 3) return { ok: false, reason: "old-firmware" };
+      if (recording) return { ok: false, reason: "listening" };
       const valid = Number.isInteger(volume) && volume >= 0 && volume <= MAX_VOLUME;
       if (!valid || !pcm.length || pcm.length % 2) return { ok: false, reason: "invalid" };
       const id = nextId++;
@@ -190,7 +242,10 @@ export function startLinkServer(options: LinkServerOptions) {
     },
     /** Stops the head and the speech. */
     halt: (): SendResult => command({ type: "stop" }),
-    stop: () => server.stop(true),
+    stop: () => {
+      endRecording();
+      return server.stop(true);
+    },
   };
 }
 

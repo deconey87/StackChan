@@ -26,6 +26,16 @@ function describe(event: LinkEvent): string | null {
       return `画面がタップされました（${event.count}回目）`;
     case "speech":
       return event.state === "failed" ? "声の再生に失敗しました" : null;
+    case "listening":
+      return "聞いています…";
+    case "recording":
+      return null;
+    case "recording-cancelled":
+      return {
+        "no-voice": "声が聞こえなかったので、聞くのをやめました",
+        stopped: "聞くのをやめました",
+        failed: "聞き取りに失敗しました。もう一度タップしてください",
+      }[event.reason];
     case "ignored":
       return `不明なデータを無視しました: ${event.reason}`;
   }
@@ -36,6 +46,7 @@ export const sendErrors: Record<SendError, string> = {
   empty: "文字がありません",
   "too-long": `長すぎます（${MAX_TEXT_CHARS}文字まで）`,
   invalid: `首の角度は、左右が-${HEAD_LIMITS.maxYaw}〜${HEAD_LIMITS.maxYaw}、上下が${HEAD_LIMITS.minPitch}〜${HEAD_LIMITS.maxPitch}の整数です`,
+  listening: "聞いている間は声を出せません",
   "old-firmware":
     "本体のファームウェアが古いため、表情と首は動かせません（文字は送れます）",
 };
@@ -51,7 +62,14 @@ function numberFromEnv(name: string, min: number, max: number): number | undefin
 }
 
 /** Starts the server with the settings from .env and prints its events. */
-export function startFromEnv({ showAcks = true } = {}) {
+export function startFromEnv({
+  showAcks = true,
+  onRecording,
+}: {
+  showAcks?: boolean;
+  /** Taps start the microphone when this is given. */
+  onRecording?: (pcm: Uint8Array) => void;
+} = {}) {
   const token = process.env.MAC_LINK_TOKEN;
   if (!token) {
     console.error("MAC_LINK_TOKEN がありません。先に `bun run setup` を実行してください。");
@@ -68,11 +86,16 @@ export function startFromEnv({ showAcks = true } = {}) {
   const link = startLinkServer({
     token,
     port: Number(process.env.MAC_LINK_PORT ?? DEFAULT_PORT),
+    listen: !!onRecording,
     onEvent: (event) => {
+      if (event.type === "recording") onRecording?.(event.pcm);
       const line = describe(event);
       if (line && (event.type !== "ack" || showAcks)) console.log(`← ${line}`);
-      if (event.type === "connected" && !link.canSpeak())
+      if (event.type !== "connected") return;
+      if (!link.canSpeak())
         console.log("! 本体のファームウェアが古いため、声は出ません（文字、表情、首は使えます）");
+      else if (onRecording && !link.canListen())
+        console.log("! 本体のファームウェアが古いため、声は聞き取れません（文字の入力は使えます）");
     },
   });
   console.log(`ポート ${link.port} で StackChan を待っています。`);

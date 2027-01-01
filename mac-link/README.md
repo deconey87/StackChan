@@ -65,7 +65,7 @@ StackChan で Mac.Link を開くとつながります。ターミナルに次の
 
 ## Claude と会話する
 
-ターミナルに文字を入力すると（声は聞き取れません）、Claude が返事を考え、声と吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
+ターミナルに文字を入力するか、StackChan に声で話しかけると、Claude が返事を考え、声と吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -79,8 +79,25 @@ bun run chat
 
 ふつうの文字は Claude への発言になります。`/happy` や `/stop` などの命令もそのまま使え、返事を待っている間もすぐに動きます。
 
+### 声で話しかける
+
+1. StackChan の画面をタップする。上の表示が「タップして話す」から、赤い「聞いています」に変わる
+2. 話す。1.2秒ほど黙るか、もう一度タップすると終わる
+3. 「考えています」に変わり、しばらくすると返事をする
+
+- マイクは、タップしてから「聞いています」が消えるまでの間だけ動きます。最長は15秒です。6秒間声がなければ、何も送らずにやめます。
+- 読み上げている途中でタップすると、読み上げを止めて聞き始めます。考えている間のタップは無視します。
+- 聞き取った文字はターミナルに出ます。声が入っていない録音では、Claude を呼び出しません。
+- `bun run start` ではマイクを使いません。タップはこれまでどおり通知だけです。
+
+声は、macOS 26 以降に入っている音声認識（SpeechTranscriber）で文字にします。Mac の中だけで処理し、声を外部に送らず、ファイルにも残しません。Mac のマイクは使わないので、マイクの許可は要りません。日本語の認識モデルと、Xcode か Command Line Tools が必要です。最初の起動時に `native/transcribe.swift` を `.build/` にビルドします。準備できないときは、その旨を表示し、文字の入力だけで動きます。
+
+ほかの音声認識を使うときは、`src/ears.ts` の `Ears` を実装して `src/chat.ts` で差し替えます。
+
+### 料金と送る内容
+
 - **料金:** 1回話しかけるごとに Claude API を1回呼び出し、Claude Console の組織に従量課金されます。使ったトークン数は返事の横に出ます。単価は [料金表](https://platform.claude.com/docs/en/about-claude/pricing) を確認してください。StackChan がつながっていないときは呼び出しません。
-- **送る内容:** 入力した文字、直近10回分のやり取り、`persona.md` の内容を Anthropic に送ります。タップや接続先の情報は送りません。会話は Mac に保存せず、終了すると忘れます。
+- **送る内容:** 入力した文字と、声から起こした文字、直近10回分のやり取り、`persona.md` の内容を Anthropic に送ります。声そのもの、タップ、接続先の情報は送りません。会話は Mac に保存せず、終了すると忘れます。
 - **人格:** `persona.md` を書き換えて起動し直すと、話し方や性格が変わります。
 - **モデル:** 環境変数 `MAC_LINK_MODEL` で変えられます。既定のモデルは `src/claude.ts` にあります。
 
@@ -97,24 +114,27 @@ WebSocket のテキストフレームに JSON を1つずつ、バイナリフレ
 
 | 向き | メッセージ | 意味 |
 |---|---|---|
-| StackChan → Mac | `{"type":"hello","v":3}` | 接続直後の挨拶。`v` は仕様の版 |
-| Mac → StackChan | `{"type":"hello","v":3}` | 受け入れ。同じ版を返す。ここで「接続済み」になる |
+| StackChan → Mac | `{"type":"hello","v":4}` | 接続直後の挨拶。`v` は仕様の版 |
+| Mac → StackChan | `{"type":"hello","v":4,"listen":true}` | 受け入れ。同じ版を返す。ここで「接続済み」になる。`listen` があれば、タップで録音を始める |
 | Mac → StackChan | `{"type":"text","id":1,"text":"…"}` | 吹き出しに出す文字 |
 | Mac → StackChan | `{"type":"face","id":2,"emotion":"happy"}` | 表情 |
 | Mac → StackChan | `{"type":"head","id":3,"yaw":-30,"pitch":0}` | 首の向き（度） |
-| Mac → StackChan | `{"type":"stop","id":4}` | 首と声を止める |
+| Mac → StackChan | `{"type":"stop","id":4}` | 首と声と録音を止める |
 | Mac → StackChan | `{"type":"audio_start","id":5,"volume":50}` | 声の始まり。前の声が残っていれば捨てる |
 | Mac → StackChan | バイナリフレーム | 声の中身。1つ1,920バイト（40ミリ秒）まで |
 | Mac → StackChan | `{"type":"audio_end","id":5}` | 声の終わり |
 | StackChan → Mac | `{"type":"audio","id":5,"played":9600,"state":"playing"}` | 再生したバイト数と状態（`playing`、`finished`、`stopped`、`failed`） |
 | StackChan → Mac | `{"type":"ack","id":1}` | 文字や命令を受け取った（動き終わったことは示さない） |
-| StackChan → Mac | `{"type":"tap","count":1}` | 画面がタップされた。`count` はアプリを開いてからの回数 |
+| StackChan → Mac | `{"type":"tap","count":1}` | 画面がタップされた（`listen` がないとき）。`count` はアプリを開いてからの回数 |
+| StackChan → Mac | `{"type":"mic_start","id":1}` | 録音の始まり。続けてバイナリフレームで声を送る |
+| StackChan → Mac | `{"type":"mic_end","id":1}` | 録音の終わり。本体は次の `text` か `stop` まで（最長90秒）「考えています」と出す |
+| StackChan → Mac | `{"type":"mic_cancel","id":1,"reason":"no-voice"}` | 録音をやめた。`reason` は `no-voice`、`stopped`、`failed` |
 | StackChan → Mac | `{"type":"ping"}` | 5秒ごとの生存確認 |
 | Mac → StackChan | `{"type":"pong"}` | 生存確認への返事 |
 
-声は、本体のスピーカーと同じ 24kHz、16bit、モノラルの PCM（リトルエンディアン）です。変換も圧縮もしないので、本体の処理が軽く、途中で壊れにくくなります。通信量は約 384kbps です。Mac は、まだ再生していない分が 96,000 バイト（2秒）を超えないように、`played` を見ながら送ります。本体は 0.3 秒分たまってから鳴らし始めます。
+声は、どちらの向きも、本体のスピーカーとマイクに合わせた 24kHz、16bit、モノラルの PCM（リトルエンディアン）です。変換も圧縮もしないので、本体の処理が軽く、途中で壊れにくくなります。通信量は約 384kbps です。Mac は、まだ再生していない分が 96,000 バイト（2秒）を超えないように、`played` を見ながら送ります。本体は 0.3 秒分たまってから鳴らし始めます。
 
-版2で `face`、`head`、`stop`、版3で声を加えました。古い版の本体には、その版で使えるものだけを送れます。新しい版の本体は、古い版のサーバーにはつながりません。
+版2で `face`、`head`、`stop`、版3で読み上げ、版4で録音を加えました。古い版の本体には、その版で使えるものだけを送れます。新しい版の本体は、古い版のサーバーにはつながりません。
 
 知らない種類や壊れたデータは、どちらの側も無視します。つながる StackChan は1台だけで、新しい接続が来ると古い接続を閉じます。
 

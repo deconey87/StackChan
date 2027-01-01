@@ -2,10 +2,11 @@
 // firmware/main/apps/app_mac_link/mac_link_protocol.cpp.
 
 /**
- * Version 2 added face, head and stop, version 3 added sound. Older firmware
+ * Version 2 added face, head and stop, version 3 speech and
+ * version 4 the microphone. Older firmware
  * still gets what it knows.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const MIN_PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 8765;
 export const DEVICE_PATH = "/device";
@@ -26,21 +27,32 @@ export const SPEECH_SAMPLE_RATE = 24000;
 export const SPEECH_WINDOW_BYTES = 96000;
 /** 40 ms of sound. */
 export const SPEECH_FRAME_BYTES = 1920;
+/** The device stops listening after 15 seconds. */
+export const MAX_RECORDING_MS = 20_000;
+export const MAX_RECORDING_BYTES = (SPEECH_SAMPLE_RATE * 2 * MAX_RECORDING_MS) / 1000;
 /** 100 is as loud as the volume saved in the device. */
 export const MAX_VOLUME = 100;
 
 const SPEECH_STATES = ["playing", "finished", "stopped", "failed"] as const;
 export type SpeechState = (typeof SPEECH_STATES)[number];
 
+/** Why the device gave up a recording. */
+const CANCEL_REASONS = ["no-voice", "stopped", "failed"] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number];
+
 export type FromDevice =
   | { type: "hello"; v: number }
   | { type: "ack"; id: number }
   | { type: "tap"; count: number }
   | { type: "audio"; id: number; played: number; state: SpeechState }
+  | { type: "mic_start"; id: number }
+  | { type: "mic_end"; id: number }
+  | { type: "mic_cancel"; id: number; reason: CancelReason }
   | { type: "ping" };
 
 export type ToDevice =
-  | { type: "hello"; v: number }
+  /** With `listen`, a tap starts the microphone instead of being reported. */
+  | { type: "hello"; v: number; listen?: true }
   | { type: "text"; id: number; text: string }
   | { type: "face"; id: number; emotion: Emotion }
   | ({ type: "head"; id: number } & HeadPose)
@@ -72,6 +84,13 @@ export function parseFromDevice(raw: string): FromDevice | null {
       return isCount(m.id) && isCount(m.played) && state
         ? { type: "audio", id: m.id, played: m.played, state }
         : null;
+    }
+    case "mic_start":
+    case "mic_end":
+      return isCount(m.id) ? { type: m.type, id: m.id } : null;
+    case "mic_cancel": {
+      const reason = CANCEL_REASONS.find((name) => name === m.reason);
+      return isCount(m.id) && reason ? { type: "mic_cancel", id: m.id, reason } : null;
     }
     case "ping":
       return { type: "ping" };
