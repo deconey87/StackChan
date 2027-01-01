@@ -126,20 +126,21 @@ bun run gemini
 
 | 入力 | 動き |
 |---|---|
-| `/voices` | 声の一覧を出す |
-| `/voice Puck` | Gemini の別の声にする。[一覧](https://ai.google.dev/gemini-api/docs/speech-generation)にある名前を使える |
+| `/voices` | VOICEVOX の声と、Gemini の高めの声を10個出す。もう一度打つと、Gemini の声の続きを出す |
+| `/voice 3` | `/voices` で出た3番の声にする |
+| `/voice Puck` | Gemini の別の声にする。Google AI Studio に出る名前でも選べる。[一覧](https://ai.google.dev/gemini-api/docs/speech-generation)にある名前を使える |
 | `/style 早口で元気いっぱいに` | Gemini の声の出し方を言葉で指示する |
 | `/voice ずんだもん` | Gemini の返事を VOICEVOX に読ませる。`/voice ずんだもん あまあま` のようにスタイルも選べる |
 
 ずんだもんの声のときは、口調も「〜なのだ」になります。ほかの声にすると `persona.md` の口調に戻ります。
 
-VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) と、その合成エンジンを Mac に入れて起動しておきます。0.26 からは、エンジンを含まない版もあります。ブラウザで <http://127.0.0.1:50021/docs> が開けば、エンジンは動いています。声を作る時間だけ、返事は遅くなります。声ごとに利用規約があります。
+VOICEVOX の声を使うには、[VOICEVOX](https://voicevox.hiroshiba.jp/) と、その合成エンジンを Mac に入れて起動しておきます。0.26 からは、エンジンを含まない版もあります。ブラウザで <http://127.0.0.1:50021/docs> が開けば、エンジンは動いています。声を作る時間だけ、返事は遅くなります。待ち時間を短くするため、最初の「、」か「。」まで言葉が届いたら、作りながら話し始めます。声ごとに利用規約があります。
 
-気に入った声は `.env` に書くと、次の起動から使います: `MAC_LINK_GEMINI_VOICE`、`MAC_LINK_GEMINI_STYLE`、`MAC_LINK_VOICEVOX_NAME`（例: `ずんだもん`）。
+気に入った声は `.env` に書くと、次の起動から使います: `MAC_LINK_GEMINI_VOICE`、`MAC_LINK_GEMINI_STYLE`、`MAC_LINK_VOICEVOX_NAME`（例: `ずんだもん`）。両方の声を書くと、VOICEVOX の声になります。
 
-- **返事の速さ:** 聞き終わってから最初の声が届くまでの秒数を、返事の横に出します。黙ったことを本体が判断するまでの約1.2秒は含みません。
+- **返事の速さ:** 聞き終わってから最初の声が届くまでの秒数を、返事の横に出します。黙ったことを本体が判断するまでの約1.2秒は含みません。VOICEVOX の声では内訳も出します。Gemini の声が届いた時点、読み始める言葉が届いた時点、VOICEVOX の声ができた時点を、どれも聞き終わってからの秒数で並べます。
 - **送る内容:** 声が入っている録音、入力した文字、`persona.md` の内容を Google に送ります。無料枠では、Google の製品改善に使われます。声がない録音は送りません。
-- **会話の記憶:** 話した内容は Gemini 側で続きとして扱われ、長くなると古いものから忘れます。終了すると続きには戻れません。
+- **会話の記憶:** 話した内容は Gemini 側で続きとして扱われ、長くなると古いものから忘れます。終了したり、声や話し方を変えたりすると、続きには戻れません。
 - **料金:** 毎回、覚えている会話の分も課金されます。単価は [料金表](https://ai.google.dev/gemini-api/docs/pricing) を確認してください。
 
 ## つながらないとき

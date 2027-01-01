@@ -362,6 +362,7 @@ export const journeys: Record<string, Journey> = {
         s.type("/voice ずんだもん");
         await s.expect("terminal", "声を VOICEVOX の ずんだもん（ノーマル） にしました");
         await s.expect("terminal", "スタックチャン: やあ。ずんだもんの声だよ", 10_000);
+        await s.expect("terminal", "→ VOICEVOX の声 ");
         await s.expect("screen", "sound: finished", 10_000);
         same("what VOICEVOX read", s.readings, ["やあ。", "ずんだもんの声だよ"]);
         if (!s.instructions.includes("なのだ")) throw new Error("Gemini was not told how ずんだもん talks");
@@ -371,6 +372,16 @@ export const journeys: Record<string, Journey> = {
         await s.expect("terminal", "スタックチャン: ", 10_000);
         same("what VOICEVOX read", s.readings.length, 2);
         if (s.instructions.includes("なのだ")) throw new Error("Puck talks like ずんだもん");
+      });
+      await check("gemini-voices", async () => {
+        s.type("/voices");
+        await s.expect("terminal", "  1. Peer: high pitch / Friend");
+        s.type("/voice Cruz");
+        await s.expect("terminal", "声を Gemini の ja-jp-plain にしました");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
+        s.type("/voice 1");
+        await s.expect("terminal", "声を Gemini の Peer にしました");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
       });
     },
   },

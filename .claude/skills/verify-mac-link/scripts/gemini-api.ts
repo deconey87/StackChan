@@ -20,8 +20,11 @@ export function startGeminiApi(log: (entry: object) => void) {
       const { pathname, searchParams } = new URL(request.url);
       if (pathname === "/speakers")
         return Response.json([{ name: "ずんだもん", styles: [{ name: "ノーマル", id: 3, type: "streaming_talk" }] }]);
+      if (pathname === "/v1beta/voices")
+        return Response.json({ voices: [{ id: "Puck" }, { id: "ja-jp-plain", display_name: "Cruz", pitch: "high" }, { id: "Peer", pitch: "high", persona: "Friend" }] });
+      if (pathname === "/initialize_speaker") return new Response(null, { status: 204 });
       if (pathname === "/audio_query") return Response.json({ text: searchParams.get("text") });
-      if (pathname === "/synthesis") {
+      if (pathname === "/synthesis" || pathname === "/streaming_synthesis") {
         const { text } = (await request.json()) as { text: string };
         log({ voicevox: text });
         readings.push(text);

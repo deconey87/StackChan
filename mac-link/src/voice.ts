@@ -7,6 +7,8 @@ import { SPEECH_SAMPLE_RATE } from "./protocol";
 export interface Voice {
   /** Resolves to 16-bit mono PCM at SPEECH_SAMPLE_RATE. */
   synthesize(text: string, signal: AbortSignal): Promise<Uint8Array>;
+  /** The same sound, piece by piece while it is being made. */
+  stream?(text: string, signal: AbortSignal): AsyncIterable<Uint8Array>;
 }
 
 /** Takes the samples out of a WAV file, and refuses any other format. */

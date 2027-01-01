@@ -20,7 +20,7 @@ function wav() {
   return bytes;
 }
 
-function start() {
+function start(canStream = true) {
   const requests: { url: string; body: unknown }[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -41,6 +41,16 @@ function start() {
       const body = await request.text();
       requests.push({ url: `${request.method} ${pathname}${decodeURIComponent(search)}`, body: body && JSON.parse(body) });
       if (pathname === "/audio_query") return Response.json({ speedScale: 1, outputSamplingRate: 48000 });
+      if (pathname === "/streaming_synthesis" && canStream) {
+        // Cut in the header and in the middle of a sample.
+        const parts = [wav().subarray(0, 20), wav().subarray(20, 45), wav().subarray(45)];
+        return new Response(async function* () {
+          for (const part of parts) {
+            yield part;
+            await Bun.sleep(2);
+          }
+        });
+      }
       return pathname === "/synthesis" ? new Response(wav()) : new Response(null, { status: 404 });
     },
   });
@@ -58,10 +68,22 @@ test("characters are found by name and style", async () => {
 
 test("a text becomes sound at the rate of StackChan", async () => {
   const { requests, voicevox } = start();
-  const pcm = await voicevox.voice(3).synthesize("やあ！", new AbortController().signal);
-  expect([...pcm]).toEqual([1, 2, 3, 4]);
+  const pieces: number[][] = [];
+  for await (const pcm of voicevox.voice(3).stream!("やあ！", new AbortController().signal)) pieces.push([...pcm]);
+  expect(pieces.flat()).toEqual([1, 2, 3, 4]);
+  expect(pieces.every((piece) => piece.length % 2 === 0)).toBe(true);
   expect(requests).toEqual([
     { url: "POST /audio_query?text=やあ！&speaker=3", body: "" },
-    { url: "POST /synthesis?speaker=3", body: { speedScale: 1, outputSamplingRate: 24000, outputStereo: false } },
+    { url: "POST /streaming_synthesis?speaker=3&segment_length=0.4", body: { speedScale: 1, outputSamplingRate: 24000, outputStereo: false } },
+  ]);
+});
+
+test("an engine that cannot stream still speaks", async () => {
+  const { requests, voicevox } = start(false);
+  const voice = voicevox.voice(3);
+  for (let turn = 0; turn < 2; turn++)
+    expect([...(await voice.synthesize("やあ！", new AbortController().signal))]).toEqual([1, 2, 3, 4]);
+  expect(requests.map(({ url }) => url.match(/\/\w+/)?.[0])).toEqual([
+    "/audio_query", "/streaming_synthesis", "/synthesis", "/audio_query", "/synthesis",
   ]);
 });

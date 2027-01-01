@@ -279,3 +279,43 @@ test("a failure stops the reading", async () => {
   await Bun.sleep(1);
   expect(sent).not.toContainEqual(["open", 40]);
 });
+
+test("another voice starts at the first comma, before its sound is complete", async () => {
+  const { talk, sent, outcome } = start((message, send) => {
+    if (isQuestion(message)) send(sound(), words("うん、いい"), words("ね、行こう。"), done);
+  });
+  const read: string[] = [];
+  const { promise: rest, resolve } = Promise.withResolvers<void>();
+  talk.changeVoice({
+    reader: {
+      synthesize: () => Promise.reject(new Error("not used")),
+      async *stream(text) {
+        read.push(text);
+        yield new Uint8Array(2);
+        await rest;
+        yield new Uint8Array(4);
+      },
+    },
+  });
+  const answered = outcome();
+  talk.tell("a");
+  await until(() => sent.some((each) => Array.isArray(each) && each[0] === "sound"));
+  expect(read).toEqual(["うん、"]);
+  resolve();
+  expect(await answered).toMatchObject({ voiced: true, steps: { soundMs: expect.any(Number), wordsMs: expect.any(Number) } });
+  expect(read).toEqual(["うん、", "いいね、行こう。"]);
+});
+
+test("a new voice does not continue the conversation of the old one", async () => {
+  const { talk, received, outcome } = start((message, send) => {
+    if (message.setup) send({ sessionResumptionUpdate: { newHandle: "h1", resumable: true } });
+    if (isQuestion(message)) send(sound(), words("はい"), done);
+  });
+  for (const voice of [undefined, "Puck"]) {
+    if (voice) talk.changeVoice({ reader: null, voice });
+    const answered = outcome();
+    talk.tell("a");
+    await answered;
+  }
+  expect(received.flatMap((message) => message.setup?.sessionResumption ?? [])).toEqual([{}, {}]);
+});
