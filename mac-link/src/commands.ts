@@ -1,10 +1,12 @@
-import { EMOTIONS, type Emotion, HEAD_LIMITS, type HeadPose } from "./protocol";
+import { EMOTIONS, type Emotion, HEAD_LIMITS, type HeadPose, MAX_VOLUME } from "./protocol";
 
 export type Command =
   | { type: "text"; text: string }
   | { type: "face"; emotion: Emotion }
   | { type: "look"; pose: HeadPose }
   | { type: "stop" }
+  | { type: "voice"; on: boolean }
+  | { type: "volume"; volume: number }
   | { type: "help" }
   | { type: "invalid"; message: string };
 
@@ -25,7 +27,9 @@ export const HELP = `使える命令:
   /look left|right|up|center
                       首を向ける（左右は StackChan から見た向き）
   /look <左右> <上下> 角度で向ける。例: /look -10 5
-  /stop               首を止める
+  /stop               首と声を止める
+  /voice on|off       声を出す、出さない
+  /volume 0〜${MAX_VOLUME}      声の大きさ（${MAX_VOLUME}で本体の設定と同じ）
   /help               この一覧`;
 
 /** Reads one line typed in the terminal. */
@@ -43,6 +47,16 @@ export function parseCommand(line: string): Command {
         pose: { yaw: Number(args[0]), pitch: Number(args[1]) },
       };
     return { type: "invalid", message: `使い方: ${LOOK_USAGE}` };
+  }
+  if (name === "voice")
+    return args.length === 1 && (args[0] === "on" || args[0] === "off")
+      ? { type: "voice", on: args[0] === "on" }
+      : { type: "invalid", message: "使い方: /voice on または /voice off" };
+  if (name === "volume") {
+    const volume = /^\d+$/.test(args[0] ?? "") ? Number(args[0]) : Number.NaN;
+    return args.length === 1 && volume <= MAX_VOLUME
+      ? { type: "volume", volume }
+      : { type: "invalid", message: `使い方: /volume 0〜${MAX_VOLUME}の整数` };
   }
   const emotion = EMOTIONS.find((known) => known === name);
   if (args.length === 0) {

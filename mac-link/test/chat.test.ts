@@ -21,11 +21,14 @@ function fakeLink(connected = true) {
   return {
     sent,
     isConnected: () => connected,
-    sendText: record,
+    say: async (text: string) => record(text),
     setFace: record,
     look: record,
   };
 }
+
+const converse = (brain: Brain, link: ReturnType<typeof fakeLink>) =>
+  createConversation(brain, link, link.say);
 
 /** A Claude client whose requests end here instead of at the API. */
 function fakeClaude(status: number, body: object) {
@@ -115,14 +118,14 @@ test("API errors are explained", async () => {
 test("an answer moves the face, the head and the bubble", async () => {
   const link = fakeLink();
   const brain: Brain = { think: async () => answer("やあ", "left") };
-  expect(await createConversation(brain, link).say("hi")).toMatchObject({ type: "answered", reply: "やあ" });
+  expect(await converse(brain, link).say("hi")).toMatchObject({ type: "answered", reply: "やあ" });
   expect(link.sent).toEqual(["happy", { yaw: -30, pitch: 0 }, "やあ"]);
 });
 
 test("Claude is not called without StackChan", async () => {
   let calls = 0;
   const brain: Brain = { think: async () => (calls++, answer("やあ")) };
-  expect(await createConversation(brain, fakeLink(false)).say("hi")).toEqual({ type: "not-connected" });
+  expect(await converse(brain, fakeLink(false)).say("hi")).toEqual({ type: "not-connected" });
   expect(calls).toBe(0);
 });
 
@@ -139,7 +142,7 @@ test("questions wait for their turn, failures are forgotten, old turns drop out"
       return user === "bad" ? { ok: false, message: "no" } : answer(`re:${user}`);
     },
   };
-  const conversation = createConversation(brain, fakeLink());
+  const conversation = converse(brain, fakeLink());
   const first = conversation.say("1");
   const crash = conversation.say("crash").catch(() => "crashed");
   const bad = conversation.say("bad");

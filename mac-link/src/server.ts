@@ -8,8 +8,12 @@ import {
   type HeadPose,
   MAX_TEXT_CHARS,
   MIN_PROTOCOL_VERSION,
+  MAX_VOLUME,
   PROTOCOL_VERSION,
   parseFromDevice,
+  SPEECH_FRAME_BYTES,
+  SPEECH_WINDOW_BYTES,
+  type SpeechState,
   type ToDevice,
 } from "./protocol";
 
@@ -18,6 +22,7 @@ export type LinkEvent =
   | { type: "disconnected" }
   | { type: "ack"; id: number }
   | { type: "tap"; count: number }
+  | { type: "speech"; id: number; state: Exclude<SpeechState, "playing"> }
   | { type: "ignored"; reason: string };
 
 export type SendResult =
@@ -45,6 +50,7 @@ type Command =
   | { type: "face"; emotion: Emotion }
   | ({ type: "head" } & HeadPose)
   | { type: "stop" };
+type Speech = { id: number; pcm: Uint8Array; sent: number };
 type Socket = ServerWebSocket<Session>;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -55,6 +61,7 @@ export function startLinkServer(options: LinkServerOptions) {
   const emit = (event: LinkEvent) => options.onEvent?.(event);
   let device: Socket | null = null;
   let nextId = 1;
+  let speech: Speech | null = null;
 
   const send = (ws: Socket, message: ToDevice) =>
     ws.send(JSON.stringify(message));
@@ -66,6 +73,19 @@ export function startLinkServer(options: LinkServerOptions) {
     const id = nextId++;
     send(device, { ...message, id });
     return { ok: true, id };
+  }
+
+  /** Sends as much sound as the device has room for. */
+  function pump(ws: Socket, { id, pcm, sent }: Speech, played: number) {
+    if (sent === pcm.length) return;
+    const limit = Math.min(pcm.length, played + SPEECH_WINDOW_BYTES);
+    while (sent < limit) {
+      const end = Math.min(sent + SPEECH_FRAME_BYTES, limit);
+      ws.sendBinary(pcm.subarray(sent, end));
+      sent = end;
+    }
+    speech = { id, pcm, sent };
+    if (sent === pcm.length) send(ws, { type: "audio_end", id });
   }
 
   const server = Bun.serve<Session>({
@@ -101,6 +121,7 @@ export function startLinkServer(options: LinkServerOptions) {
           // A rebooted device can return before its old link times out.
           const previous = device;
           device = ws;
+          speech = null;
           previous?.close(1000, "replaced");
           send(ws, { type: "hello", v: message.v });
           emit({ type: "connected" });
@@ -108,11 +129,22 @@ export function startLinkServer(options: LinkServerOptions) {
         }
         if (ws !== device) return;
         if (message.type === "ping") send(ws, { type: "pong" });
+        else if (message.type === "audio") {
+          // Reports about a speech that was replaced are out of date.
+          if (message.id !== speech?.id) return;
+          if (message.state === "playing") {
+            pump(ws, speech, Math.min(message.played, speech.sent));
+            return;
+          }
+          speech = null;
+          emit({ type: "speech", id: message.id, state: message.state });
+        }
         else emit(message);
       },
       close(ws) {
         if (ws !== device) return;
         device = null;
+        speech = null;
         emit({ type: "disconnected" });
       },
     },
@@ -121,6 +153,18 @@ export function startLinkServer(options: LinkServerOptions) {
   return {
     port: server.port,
     isConnected: () => device !== null,
+    canSpeak: () => device !== null && device.data.version >= 3,
+    /** Plays 16-bit mono PCM and replaces a speech in progress. */
+    sendSpeech(pcm: Uint8Array, volume: number): SendResult {
+      if (!device) return { ok: false, reason: "not-connected" };
+      if (device.data.version < 3) return { ok: false, reason: "old-firmware" };
+      const valid = Number.isInteger(volume) && volume >= 0 && volume <= MAX_VOLUME;
+      if (!valid || !pcm.length || pcm.length % 2) return { ok: false, reason: "invalid" };
+      const id = nextId++;
+      send(device, { type: "audio_start", id, volume });
+      pump(device, { id, pcm, sent: 0 }, 0);
+      return { ok: true, id };
+    },
     sendText(text: string): SendResult {
       // The speech bubble has one line.
       const trimmed = text.replace(/\s+/g, " ").trim();
@@ -144,7 +188,8 @@ export function startLinkServer(options: LinkServerOptions) {
       if (!valid) return { ok: false, reason: "invalid" };
       return command({ type: "head", yaw, pitch });
     },
-    stopHead: (): SendResult => command({ type: "stop" }),
+    /** Stops the head and the speech. */
+    halt: (): SendResult => command({ type: "stop" }),
     stop: () => server.stop(true),
   };
 }

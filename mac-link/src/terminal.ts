@@ -1,13 +1,20 @@
 import { type Command, HELP } from "./commands";
-import { DEFAULT_PORT, HEAD_LIMITS, MAX_TEXT_CHARS } from "./protocol";
+import { DEFAULT_PORT, HEAD_LIMITS, MAX_TEXT_CHARS, MAX_VOLUME } from "./protocol";
 import {
   type LinkEvent,
   type LinkServer,
   type SendError,
+  type SendResult,
   startLinkServer,
 } from "./server";
+import { createSpeaker, type Speaker } from "./speaker";
+import { createSayVoice } from "./voice";
 
-function describe(event: LinkEvent): string {
+/** Quiet enough for a first try. */
+const DEFAULT_VOLUME = 50;
+export const NO_VOICE = "! 声を出せなかったので、文字だけ送りました";
+
+function describe(event: LinkEvent): string | null {
   switch (event.type) {
     case "connected":
       return "StackChan とつながりました";
@@ -17,6 +24,8 @@ function describe(event: LinkEvent): string {
       return `#${event.id} を受信しました`;
     case "tap":
       return `画面がタップされました（${event.count}回目）`;
+    case "speech":
+      return event.state === "failed" ? "声の再生に失敗しました" : null;
     case "ignored":
       return `不明なデータを無視しました: ${event.reason}`;
   }
@@ -31,47 +40,72 @@ export const sendErrors: Record<SendError, string> = {
     "本体のファームウェアが古いため、表情と首は動かせません（文字は送れます）",
 };
 
+/** Reads a whole number from the environment. */
+function numberFromEnv(name: string, min: number, max: number): number | undefined {
+  const value = process.env[name];
+  if (!value) return undefined;
+  const number = Number(value);
+  if (Number.isInteger(number) && number >= min && number <= max) return number;
+  console.error(`${name} は${min}〜${max}の整数にしてください。`);
+  process.exit(1);
+}
+
 /** Starts the server with the settings from .env and prints its events. */
-export function startFromEnv({ showAcks = true } = {}): LinkServer {
+export function startFromEnv({ showAcks = true } = {}) {
   const token = process.env.MAC_LINK_TOKEN;
   if (!token) {
     console.error("MAC_LINK_TOKEN がありません。先に `bun run setup` を実行してください。");
     process.exit(1);
   }
+  const settings = {
+    on: process.env.MAC_LINK_VOICE !== "off",
+    volume: numberFromEnv("MAC_LINK_VOLUME", 0, MAX_VOLUME) ?? DEFAULT_VOLUME,
+  };
+  const voice = createSayVoice({
+    name: process.env.MAC_LINK_VOICE_NAME || "Kyoko",
+    rate: numberFromEnv("MAC_LINK_VOICE_RATE", 50, 500),
+  });
   const link = startLinkServer({
     token,
     port: Number(process.env.MAC_LINK_PORT ?? DEFAULT_PORT),
     onEvent: (event) => {
-      if (event.type !== "ack" || showAcks) console.log(`← ${describe(event)}`);
+      const line = describe(event);
+      if (line && (event.type !== "ack" || showAcks)) console.log(`← ${line}`);
+      if (event.type === "connected" && !link.canSpeak())
+        console.log("! 本体のファームウェアが古いため、声は出ません（文字、表情、首は使えます）");
     },
   });
   console.log(`ポート ${link.port} で StackChan を待っています。`);
-  return link;
+  return { link, speaker: createSpeaker(link, voice, settings) };
 }
 
-function send(link: LinkServer, command: Exclude<Command, { type: "help" | "invalid" }>) {
-  switch (command.type) {
-    case "text":
-      return link.sendText(command.text);
-    case "face":
-      return link.setFace(command.emotion);
-    case "look":
-      return link.look(command.pose);
-    case "stop":
-      return link.stopHead();
-  }
-}
-
-export function runCommand(link: LinkServer, command: Command) {
-  if (command.type === "help") {
-    console.log(HELP);
-    return;
-  }
-  if (command.type === "invalid") {
-    console.log(`! ${command.message}`);
-    return;
-  }
-  const result = send(link, command);
+function report(result: SendResult & { voiced?: boolean }) {
   if (result.ok) console.log(`→ #${result.id} を送りました`);
   else if (result.reason !== "empty") console.log(`! ${sendErrors[result.reason]}`);
+  if (result.ok && result.voiced === false) console.log(NO_VOICE);
+}
+
+export function runCommand(link: LinkServer, speaker: Speaker, command: Command) {
+  switch (command.type) {
+    case "text":
+      speaker.say(command.text).then(report);
+      return;
+    case "face":
+      return report(link.setFace(command.emotion));
+    case "look":
+      return report(link.look(command.pose));
+    case "stop":
+      speaker.cancel();
+      return report(link.halt());
+    case "voice":
+      speaker.settings.on = command.on;
+      return console.log(command.on ? "声を出します" : "次から声を出しません");
+    case "volume":
+      speaker.settings.volume = command.volume;
+      return console.log(`次の声から、大きさを${command.volume}にします`);
+    case "help":
+      return console.log(HELP);
+    case "invalid":
+      return console.log(`! ${command.message}`);
+  }
 }

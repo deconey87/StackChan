@@ -1,6 +1,6 @@
 # mac-link
 
-StackChan の Mac.Link アプリとつながる、Mac 側の小さなサーバーです。Mac から文字を送って吹き出しに出し、表情と首の向きを変えます。画面のタップは Mac で受け取ります。
+StackChan の Mac.Link アプリとつながる、Mac 側の小さなサーバーです。Mac から文字を送って吹き出しに出し、声で読み上げ、表情と首の向きを変えます。画面のタップは Mac で受け取ります。
 
 ## 使い方
 
@@ -33,20 +33,39 @@ StackChan で Mac.Link を開くとつながります。ターミナルに次の
 
 | 入力 | 動き |
 |---|---|
-| `こんにちは` | 吹き出しに出す（100文字まで。長い文字は横に流れ、しばらくすると消える） |
+| `こんにちは` | 吹き出しに出し、声で読み上げる（100文字まで。長い文字は横に流れ、しばらくすると消える） |
 | `/happy` `/angry` `/sad` `/doubt` `/sleepy` `/neutral` | 表情を変える |
 | `/look left` `/look right` `/look up` `/look center` | 首を向ける。左右は StackChan から見た向き |
 | `/look -10 5` | 首を角度で向ける。左右は-45〜45（マイナスが左）、上下は0〜45の整数 |
-| `/stop` | 首をその場で止める |
+| `/stop` | 首と声をその場で止める |
+| `/voice off` `/voice on` | 声を出さない、出す |
+| `/volume 30` | 次からの声の大きさ。0〜100の整数 |
 | `/help` | 命令の一覧を出す |
 
 首の角度は本体側でも同じ範囲に制限し、速さは本体側で固定しています。接続が切れたときと Mac.Link を閉じたときは、首を止めます。
 
-プログラムから使うときは、`src/server.ts` の `startLinkServer` が返す `sendText`、`setFace`、`look`、`stopHead` を呼びます。
+プログラムから使うときは、`src/server.ts` の `startLinkServer` が返す `sendText`、`sendSpeech`、`setFace`、`look`、`halt` を呼びます。
+
+## 声
+
+声は macOS の `say` で作ります。無料で、文字を外部に送りません。作った音声は一時ファイルに書き、送る前に消します。声を作れなかったときは、文字だけを送ります。
+
+次の設定を `mac-link/.env` に書くと、起動時に使います。
+
+| 設定 | 意味 | 既定 |
+|---|---|---|
+| `MAC_LINK_VOICE` | `off` で声を出さない | 出す |
+| `MAC_LINK_VOICE_NAME` | 声の名前。`say -v '?'` で一覧を出せる。ない名前を書くと Mac の既定の声になる | `Kyoko` |
+| `MAC_LINK_VOICE_RATE` | 読む速さ（1分あたりの語数、50〜500） | 声ごとの標準 |
+| `MAC_LINK_VOLUME` | 声の大きさ（0〜100） | `50` |
+
+大きさの100は、本体の SETUP で決めた音量と同じです。それより大きくはならず、本体の設定も書き換えません。
+
+ほかの音声合成を使うときは、`src/voice.ts` の `Voice` を実装して `src/terminal.ts` で差し替えます。
 
 ## Claude と会話する
 
-ターミナルに文字を入力すると（声は聞き取れません）、Claude が返事を考え、吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
+ターミナルに文字を入力すると（声は聞き取れません）、Claude が返事を考え、声と吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -74,22 +93,28 @@ bun run chat
 
 ## 通信の仕様
 
-WebSocket のテキストフレームに JSON を1つずつ載せます。接続時に `Authorization: Bearer <トークン>` ヘッダーを確認し、合わなければ 401 を返します。
+WebSocket のテキストフレームに JSON を1つずつ、バイナリフレームに音声を載せます。接続時に `Authorization: Bearer <トークン>` ヘッダーを確認し、合わなければ 401 を返します。
 
 | 向き | メッセージ | 意味 |
 |---|---|---|
-| StackChan → Mac | `{"type":"hello","v":2}` | 接続直後の挨拶。`v` は仕様の版 |
-| Mac → StackChan | `{"type":"hello","v":2}` | 受け入れ。同じ版を返す。ここで「接続済み」になる |
+| StackChan → Mac | `{"type":"hello","v":3}` | 接続直後の挨拶。`v` は仕様の版 |
+| Mac → StackChan | `{"type":"hello","v":3}` | 受け入れ。同じ版を返す。ここで「接続済み」になる |
 | Mac → StackChan | `{"type":"text","id":1,"text":"…"}` | 吹き出しに出す文字 |
 | Mac → StackChan | `{"type":"face","id":2,"emotion":"happy"}` | 表情 |
 | Mac → StackChan | `{"type":"head","id":3,"yaw":-30,"pitch":0}` | 首の向き（度） |
-| Mac → StackChan | `{"type":"stop","id":4}` | 首を止める |
+| Mac → StackChan | `{"type":"stop","id":4}` | 首と声を止める |
+| Mac → StackChan | `{"type":"audio_start","id":5,"volume":50}` | 声の始まり。前の声が残っていれば捨てる |
+| Mac → StackChan | バイナリフレーム | 声の中身。1つ1,920バイト（40ミリ秒）まで |
+| Mac → StackChan | `{"type":"audio_end","id":5}` | 声の終わり |
+| StackChan → Mac | `{"type":"audio","id":5,"played":9600,"state":"playing"}` | 再生したバイト数と状態（`playing`、`finished`、`stopped`、`failed`） |
 | StackChan → Mac | `{"type":"ack","id":1}` | 文字や命令を受け取った（動き終わったことは示さない） |
 | StackChan → Mac | `{"type":"tap","count":1}` | 画面がタップされた。`count` はアプリを開いてからの回数 |
 | StackChan → Mac | `{"type":"ping"}` | 5秒ごとの生存確認 |
 | Mac → StackChan | `{"type":"pong"}` | 生存確認への返事 |
 
-版2で `face`、`head`、`stop` を加えました。版1の本体には文字だけを送れます。版2の本体は、版1のサーバーにはつながりません。
+声は、本体のスピーカーと同じ 24kHz、16bit、モノラルの PCM（リトルエンディアン）です。変換も圧縮もしないので、本体の処理が軽く、途中で壊れにくくなります。通信量は約 384kbps です。Mac は、まだ再生していない分が 96,000 バイト（2秒）を超えないように、`played` を見ながら送ります。本体は 0.3 秒分たまってから鳴らし始めます。
+
+版2で `face`、`head`、`stop`、版3で声を加えました。古い版の本体には、その版で使えるものだけを送れます。新しい版の本体は、古い版のサーバーにはつながりません。
 
 知らない種類や壊れたデータは、どちらの側も無視します。つながる StackChan は1台だけで、新しい接続が来ると古い接続を閉じます。
 

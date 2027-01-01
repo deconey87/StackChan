@@ -1,8 +1,11 @@
 // Messages between the Mac and the Mac.Link app. The firmware side is
 // firmware/main/apps/app_mac_link/mac_link_protocol.cpp.
 
-/** Version 2 added face, head and stop. Version 1 firmware still gets texts. */
-export const PROTOCOL_VERSION = 2;
+/**
+ * Version 2 added face, head and stop, version 3 added sound. Older firmware
+ * still gets what it knows.
+ */
+export const PROTOCOL_VERSION = 3;
 export const MIN_PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 8765;
 export const DEVICE_PATH = "/device";
@@ -17,10 +20,23 @@ export type HeadPose = { yaw: number; pitch: number };
 /** The firmware applies the same limits on its own. */
 export const HEAD_LIMITS = { maxYaw: 45, minPitch: 0, maxPitch: 45 };
 
+/** Speech is 16-bit mono PCM in binary messages. */
+export const SPEECH_SAMPLE_RATE = 24000;
+/** The device has room for this much sound that is not played yet. */
+export const SPEECH_WINDOW_BYTES = 96000;
+/** 40 ms of sound. */
+export const SPEECH_FRAME_BYTES = 1920;
+/** 100 is as loud as the volume saved in the device. */
+export const MAX_VOLUME = 100;
+
+const SPEECH_STATES = ["playing", "finished", "stopped", "failed"] as const;
+export type SpeechState = (typeof SPEECH_STATES)[number];
+
 export type FromDevice =
   | { type: "hello"; v: number }
   | { type: "ack"; id: number }
   | { type: "tap"; count: number }
+  | { type: "audio"; id: number; played: number; state: SpeechState }
   | { type: "ping" };
 
 export type ToDevice =
@@ -29,6 +45,8 @@ export type ToDevice =
   | { type: "face"; id: number; emotion: Emotion }
   | ({ type: "head"; id: number } & HeadPose)
   | { type: "stop"; id: number }
+  | { type: "audio_start"; id: number; volume: number }
+  | { type: "audio_end"; id: number }
   | { type: "pong" };
 
 const isCount = (value: unknown): value is number =>
@@ -49,6 +67,12 @@ export function parseFromDevice(raw: string): FromDevice | null {
       return isCount(m.id) ? { type: "ack", id: m.id } : null;
     case "tap":
       return isCount(m.count) ? { type: "tap", count: m.count } : null;
+    case "audio": {
+      const state = SPEECH_STATES.find((name) => name === m.state);
+      return isCount(m.id) && isCount(m.played) && state
+        ? { type: "audio", id: m.id, played: m.played, state }
+        : null;
+    }
     case "ping":
       return { type: "ping" };
     default:

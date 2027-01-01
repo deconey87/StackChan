@@ -1,12 +1,13 @@
 import { type Brain, poseOf, type Turn, type Usage } from "./brain";
 import { MAX_TEXT_CHARS } from "./protocol";
 import type { LinkServer, SendError } from "./server";
+import type { SayResult, Speaker } from "./speaker";
 
 /** Older exchanges are forgotten, which also limits the cost of each call. */
 const MAX_TURNS = 10;
 
 export type Outcome =
-  | { type: "answered"; reply: string; usage: Usage; undelivered?: SendError }
+  | { type: "answered"; reply: string; usage: Usage; undelivered?: SendError; voiced?: boolean }
   | { type: "failed"; message: string; usage?: Usage }
   | { type: "not-connected" };
 
@@ -18,9 +19,9 @@ export function fitReply(reply: string): string {
     : `${chars.slice(0, MAX_TEXT_CHARS - 1).join("")}…`;
 }
 
-type Link = Pick<LinkServer, "isConnected" | "sendText" | "setFace" | "look">;
+type Link = Pick<LinkServer, "isConnected" | "setFace" | "look">;
 
-export function createConversation(brain: Brain, link: Link) {
+export function createConversation(brain: Brain, link: Link, say: Speaker["say"]) {
   const history: Turn[] = [];
   let last: Promise<unknown> = Promise.resolve();
 
@@ -36,17 +37,19 @@ export function createConversation(brain: Brain, link: Link) {
     if (history.length > MAX_TURNS) history.shift();
 
     const pose = poseOf(thought.answer.head);
-    const results = [
+    const moves = [
       link.setFace(thought.answer.emotion),
       ...(pose ? [link.look(pose)] : []),
-      link.sendText(reply),
     ];
+    const said = await say(reply);
+    const results: SayResult[] = [...moves, said];
     const failed = results.find((result) => !result.ok);
     return {
       type: "answered",
       reply,
       usage: thought.usage,
       undelivered: failed && !failed.ok ? failed.reason : undefined,
+      voiced: said.voiced,
     };
   }
 

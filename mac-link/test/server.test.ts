@@ -48,7 +48,8 @@ async function connect(url: string) {
   const closed = new Promise<number>((resolve) => {
     ws.onclose = (event) => resolve(event.code);
   });
-  ws.onmessage = (event) => messages.push(JSON.parse(String(event.data)));
+  ws.onmessage = (event) =>
+    messages.push(typeof event.data === "string" ? JSON.parse(event.data) : event.data);
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;
     ws.onerror = reject;
@@ -57,7 +58,7 @@ async function connect(url: string) {
   return { ws, messages, closed, send };
 }
 
-async function connectReady(url: string, v = 2) {
+async function connectReady(url: string, v = 3) {
   const device = await connect(url);
   device.send({ type: "hello", v });
   expect(await device.messages.next()).toEqual({ type: "hello", v });
@@ -108,7 +109,7 @@ test("broken messages are ignored and the link survives", async () => {
 test("another protocol version is closed", async () => {
   const { url } = start();
   const device = await connect(url);
-  device.send({ type: "hello", v: 3 });
+  device.send({ type: "hello", v: 4 });
   expect(await device.closed).toBe(1002);
 });
 
@@ -137,7 +138,7 @@ test("face, head and stop reach the device", async () => {
   const device = await connectReady(url);
   link.setFace("happy");
   link.look({ yaw: -45, pitch: 45 });
-  link.stopHead();
+  link.halt();
   expect(await device.messages.next()).toEqual({ type: "face", id: 1, emotion: "happy" });
   expect(await device.messages.next()).toEqual({ type: "head", id: 2, yaw: -45, pitch: 45 });
   expect(await device.messages.next()).toEqual({ type: "stop", id: 3 });
@@ -161,13 +162,82 @@ test("version 1 firmware gets texts only", async () => {
   expect(await device.messages.next()).toMatchObject({ type: "text", text: "hi" });
 });
 
+const isSound = (message: unknown): message is Uint8Array => message instanceof Uint8Array;
+
+
+test("speech follows the pace of the device and arrives in order", async () => {
+  const { link, events, url } = start();
+  const device = await connectReady(url);
+  await events.next();
+  const pcm = Uint8Array.from({ length: 200_002 }, (_, i) => i % 251);
+  expect(link.sendSpeech(pcm, 40)).toEqual({ ok: true, id: 1 });
+  expect(await device.messages.next()).toEqual({ type: "audio_start", id: 1, volume: 40 });
+
+  const received: number[] = [];
+  const receive = async (bytes: number) => {
+    while (received.length < bytes) {
+      const frame = await device.messages.next();
+      if (!isSound(frame)) throw new Error("expected sound");
+      expect(frame.length).toBeLessThanOrEqual(1920);
+      received.push(...frame);
+    }
+    expect(received.length).toBe(bytes);
+  };
+  await receive(96_000);
+  device.send({ type: "ping" });
+  expect(await device.messages.next()).toEqual({ type: "pong" });
+  device.send({ type: "audio", id: 1, played: 10_000, state: "playing" });
+  await receive(106_000);
+  // A device cannot have played more than it got.
+  device.send({ type: "audio", id: 1, played: 999_999, state: "playing" });
+  await receive(200_002);
+  expect(await device.messages.next()).toEqual({ type: "audio_end", id: 1 });
+  expect(Uint8Array.from(received)).toEqual(pcm);
+  device.send({ type: "audio", id: 1, played: 200_002, state: "finished" });
+  expect(await events.next()).toEqual({ type: "speech", id: 1, state: "finished" });
+});
+
+test("a new speech replaces the old one, and a stopped one ends", async () => {
+  const { link, events, url } = start();
+  const device = await connectReady(url);
+  await events.next();
+  link.sendSpeech(new Uint8Array(200_000), 40);
+  link.sendSpeech(new Uint8Array(100_000), 40);
+  device.send({ type: "audio", id: 1, played: 9600, state: "playing" });
+  device.send({ type: "audio", id: 1, played: 9600, state: "stopped" });
+  device.send({ type: "audio", id: 2, played: 0, state: "stopped" });
+  expect(await events.next()).toEqual({ type: "speech", id: 2, state: "stopped" });
+  device.send({ type: "audio", id: 2, played: 50_000, state: "playing" });
+  device.send({ type: "ping" });
+  let bytes = 0;
+  for (let m = await device.messages.next(); !(m as { type?: string }).type?.startsWith("pong"); m = await device.messages.next())
+    if (isSound(m)) bytes += m.length;
+  expect(bytes).toBe(192_000);
+});
+
+test("firmware without sound and bad sound are refused", async () => {
+  const { link, url } = start();
+  const sound = new Uint8Array(2);
+  expect(link.sendSpeech(sound, 1)).toEqual({ ok: false, reason: "not-connected" });
+  await connectReady(url, 2);
+  expect(link.canSpeak()).toBe(false);
+  expect(link.setFace("sad").ok).toBe(true);
+  expect(link.sendSpeech(sound, 1)).toEqual({ ok: false, reason: "old-firmware" });
+  await connectReady(url);
+  expect(link.canSpeak()).toBe(true);
+  for (const [pcm, volume] of [[sound, 101], [sound, -1], [sound, 0.5], [new Uint8Array(0), 1], [new Uint8Array(3), 1]] as const)
+    expect(link.sendSpeech(pcm, volume)).toEqual({ ok: false, reason: "invalid" });
+});
+
 test("parseCommand reads lines typed in the terminal", () => {
   expect(parseCommand(" こんにちは ")).toEqual({ type: "text", text: "こんにちは" });
   expect(parseCommand("/Happy")).toEqual({ type: "face", emotion: "happy" });
   expect(parseCommand("/look left")).toEqual({ type: "look", pose: { yaw: -30, pitch: 0 } });
   expect(parseCommand("/look  -10 5")).toEqual({ type: "look", pose: { yaw: -10, pitch: 5 } });
   expect(parseCommand("/stop")).toEqual({ type: "stop" });
-  for (const line of ["/", "/x", "/look", "/look down", "/look 1", "/look 1.5 2", "/look a b", "/look toString", "/happy now"])
+  expect(parseCommand("/voice off")).toEqual({ type: "voice", on: false });
+  expect(parseCommand("/volume 30")).toEqual({ type: "volume", volume: 30 });
+  for (const line of ["/", "/x", "/look", "/look down", "/look 1", "/look 1.5 2", "/look a b", "/look toString", "/happy now", "/voice", "/voice x", "/volume", "/volume 101", "/volume -1", "/volume 1 2"])
     expect(parseCommand(line).type).toBe("invalid");
 });
 
@@ -192,7 +262,7 @@ test("the handshake sent by the firmware is accepted", async () => {
 
 test("parseFromDevice accepts only known shapes", () => {
   expect(parseFromDevice('{"type":"ack","id":3}')).toEqual({ type: "ack", id: 3 });
-  for (const raw of ["null", "[]", "1", "{}", '{"type":"ack"}', '{"type":"tap","count":-1}', '{"type":"x"}'])
+  for (const raw of ["null", "[]", "1", "{}", '{"type":"ack"}', '{"type":"tap","count":-1}', '{"type":"audio","id":1,"played":1}', '{"type":"audio","id":1,"played":1,"state":"x"}', '{"type":"x"}'])
     expect(parseFromDevice(raw)).toBeNull();
 });
 
