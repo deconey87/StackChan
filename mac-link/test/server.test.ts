@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { parseCommand } from "../src/commands";
-import { DEVICE_PATH, parseFromDevice } from "../src/protocol";
+import { DEVICE_PATH, parseFromDevice, SPEECH_WINDOW_BYTES } from "../src/protocol";
 import { type LinkEvent, startLinkServer } from "../src/server";
 import { setLine } from "../src/setup";
 
@@ -318,4 +318,32 @@ test("setLine replaces or appends one setting", () => {
   expect(setLine("", "A", "A=1")).toBe("A=1\n");
   expect(setLine("B=0\n", "A", "A=1")).toBe("B=0\nA=1\n");
   expect(setLine("A=0\nAB=2\n", "A", "A=1")).toBe("A=1\nAB=2\n");
+});
+
+test("a speech can be fed while it plays", async () => {
+  const { link, url } = start();
+  const device = await connectReady(url);
+  const opened = link.openSpeech(50);
+  if (!opened.ok) throw new Error(opened.reason);
+  const { id } = opened;
+  expect(await device.messages.next()).toEqual({ type: "audio_start", id, volume: 50 });
+  const size = async () => ((await device.messages.next()) as Uint8Array).length;
+
+  // Half a sample waits for its other half.
+  link.feedSpeech(id, new Uint8Array(3));
+  expect(await size()).toBe(2);
+  link.feedSpeech(id, new Uint8Array(1));
+  expect(await size()).toBe(2);
+
+  link.feedSpeech(id, new Uint8Array(SPEECH_WINDOW_BYTES), true);
+  let sent = 4;
+  while (sent < SPEECH_WINDOW_BYTES) sent += await size();
+  expect(sent).toBe(SPEECH_WINDOW_BYTES);
+  device.send({ type: "audio", id, played: 4, state: "playing" });
+  expect(await size()).toBe(4);
+  expect(await device.messages.next()).toEqual({ type: "audio_end", id });
+
+  link.feedSpeech(id, new Uint8Array(2));
+  device.send({ type: "ping" });
+  expect(await device.messages.next()).toEqual({ type: "pong" });
 });

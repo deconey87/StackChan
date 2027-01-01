@@ -34,12 +34,12 @@ Exit code 0 means that every check passed. Each check has the ID of a sub-featur
 
 Say in your report which column applied. A run with stand-ins proves that the sound takes the right path unharmed. It says nothing about `say`, the Swift helper or what the recognizer understands. Every run proves nothing about how the face looks, how the head moves, how the voice sounds, Wi-Fi, or what Claude would answer. Those need the robot and a person.
 
-Never write the firmware to the robot, and never run `bun run chat` against the real API, as part of a verification. The first needs the user's consent, the second costs them money.
+Never write the firmware to the robot, and never run `bun run chat` or `bun run gemini` against the real API, as part of a verification. The first needs the user's consent, the second costs them money.
 
 ## Launch
 
 ```bash
-$V launch start                        # or: $V launch chat
+$V launch start                        # or: $V launch chat, $V launch gemini
 $V launch start MAC_LINK_VOICE=off     # with settings from the README
 ```
 
@@ -84,7 +84,7 @@ Everything lands in `.verify/mac-link/<name>/` (ignored by Git), one directory p
 
 - `terminal.txt`: the whole session, with typed lines after `>`.
 - `device.jsonl`: every message in both directions and every change of the screen, with milliseconds.
-- `claude.jsonl`: what Claude was asked and answered.
+- `claude.jsonl`, `gemini.jsonl`: what the model was asked and answered.
 - `speech-<id>.wav`, `recording-<id>.wav`: the sound in each direction. Worth a listen on a Mac.
 - `result.json`: the checks of `run`.
 

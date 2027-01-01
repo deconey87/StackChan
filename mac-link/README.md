@@ -103,6 +103,30 @@ bun run chat
 
 安全のための判定で断られた発言は、API が別のモデルで自動的に答え直すことがあります。
 
+## Gemini と声で会話する（試作）
+
+`bun run gemini` では、Gemini Live が StackChan のマイクの声を直接聞き、自分の声で答えます。macOS の音声認識と Kyoko の声、Claude は使いません。タップして話す操作は `bun run chat` と同じで、本体の書き換えは要りません。
+
+[Google AI Studio](https://aistudio.google.com/apikey) で API キーを作り、`mac-link/.env` に書きます。
+
+```bash
+GEMINI_API_KEY=...
+```
+
+```bash
+bun run gemini
+```
+
+| 設定 | 意味 | 既定 |
+|---|---|---|
+| `MAC_LINK_GEMINI_MODEL` | モデル。無料枠のキーで `gemini-live-1` が使えないときは `gemini-4-live` を試す | `gemini-live-1` |
+| `MAC_LINK_GEMINI_VOICE` | 声の名前（`Kore`、`Puck` など） | モデルの既定 |
+
+- **返事の速さ:** 聞き終わってから最初の声が届くまでの秒数を、返事の横に出します。黙ったことを本体が判断するまでの約1.2秒は含みません。
+- **送る内容:** 声が入っている録音、入力した文字、`persona.md` の内容を Google に送ります。無料枠では、Google の製品改善に使われます。声がない録音は送りません。
+- **会話の記憶:** 話した内容は Gemini 側で続きとして扱われ、長くなると古いものから忘れます。終了すると続きには戻れません。
+- **料金:** 毎回、覚えている会話の分も課金されます。単価は [料金表](https://ai.google.dev/gemini-api/docs/pricing) を確認してください。
+
 ## つながらないとき
 
 - Mac と StackChan が同じネットワークにいるか確認してください。StackChan が使うのは 2.4GHz の Wi-Fi です。来客用 Wi-Fi などでは、機器どうしの通信が禁止されていることがあります。

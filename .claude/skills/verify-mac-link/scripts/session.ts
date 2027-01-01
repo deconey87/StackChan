@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Reply, startClaudeApi } from "./claude-api";
 import { Device } from "./device";
+import { startGeminiApi } from "./gemini-api";
 import { REPO } from "./firmware";
 import { standInSpeech, wav } from "./sound";
 import { recognize, remember } from "./stand-ins/memory";
 
-export type Mode = "start" | "chat";
+export const MODES = ["start", "chat", "gemini"] as const;
+export type Mode = (typeof MODES)[number];
 export type Place = "terminal" | "screen" | "wire";
 export const isMac = process.platform === "darwin";
 export const MAC_LINK = join(REPO, "mac-link");
@@ -55,6 +57,7 @@ export class Session {
   private readonly began = Date.now();
   private app!: ReturnType<Session["spawn"]>;
   private readonly claude = startClaudeApi((entry) => this.write("claude.jsonl", entry));
+  private readonly gemini = startGeminiApi((entry) => this.write("gemini.jsonl", entry));
 
   private constructor(
     readonly mode: Mode,
@@ -81,7 +84,7 @@ export class Session {
       session.app = session.spawn(["run", mode], settings);
       session.follow();
       // chat compiles the speech recognizer on its first start
-      const ready = mode === "chat" ? "Ctrl+C で終了します。" : "/help で命令の一覧";
+      const ready = mode === "start" ? "/help で命令の一覧" : "Ctrl+C で終了します。";
       await until(`"${ready}" in the terminal`, () => session.exited() || session.terminal.includes(ready), 120_000);
       session.port = Number(session.terminal.match(/ポート (\d+) で/)?.[1]);
       return session;
@@ -102,6 +105,8 @@ export class Session {
       ANTHROPIC_BASE_URL: this.claude.url,
       ANTHROPIC_API_KEY: "verify-only",
       ANTHROPIC_CONFIG_DIR: join(this.scratch, "no-sign-in"),
+      GEMINI_API_KEY: "verify-only",
+      MAC_LINK_GEMINI_URL: this.gemini.url,
       VERIFY_MEMORY: join(this.scratch, "memory"),
       ...(!isMac && { BUN_OPTIONS: `--preload=${join(import.meta.dir, "stand-ins/preload.ts")}` }),
       ...settings,
@@ -246,11 +251,17 @@ export class Session {
   }
 
   prepareAnswer(reply: Reply) {
-    this.claude.prepare(reply);
+    if (this.mode === "gemini") this.gemini.prepare(reply);
+    else this.claude.prepare(reply);
   }
 
   get questions() {
     return this.claude.requests;
+  }
+
+  /** What Gemini was asked, as sound or text. */
+  get spokenQuestions() {
+    return this.gemini.questions;
   }
 
   screenText(): string {
@@ -289,6 +300,7 @@ export class Session {
     }
     this.device?.disconnect();
     this.claude.stop();
+    this.gemini.stop();
     rmSync(this.scratch, { recursive: true, force: true });
     return this.exitCode;
   }

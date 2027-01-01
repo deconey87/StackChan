@@ -5,12 +5,12 @@ import { join, relative } from "node:path";
 import type { Reply } from "./claude-api";
 import { firmware, REPO } from "./firmware";
 import { journeys, runJourney } from "./journeys";
-import { isMac, MAC_LINK, type Mode, type Place, Session, sourceHash, until } from "./session";
+import { isMac, MAC_LINK, MODES, type Mode, type Place, Session, sourceHash, until } from "./session";
 import { knock, quiet } from "./sound";
 
 const USAGE = `control.ts doctor                       is everything fit to be driven?
 control.ts run [feature...]             prove features on their own instances (default: all)
-control.ts launch start|chat [NAME=value...]
+control.ts launch start|chat|gemini [NAME=value...]
                                         start mac-link and keep it running, with settings
 control.ts connect [version]            open Mac.Link on the simulated StackChan
 control.ts disconnect                   close it
@@ -68,7 +68,8 @@ function currentRun(): Run {
 }
 
 async function launch(mode: string, settings: string[]) {
-  if (mode !== "start" && mode !== "chat") fail(USAGE);
+  const known = MODES.find((name) => name === mode);
+  if (!known) fail(USAGE);
   mkdirSync(RUNS, { recursive: true, mode: 0o700 });
   const name = newName();
   const file = join(RUNS, `${name}.json`);

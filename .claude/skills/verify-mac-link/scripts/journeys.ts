@@ -303,6 +303,62 @@ export const journeys: Record<string, Journey> = {
       await check("talk-no-files", async () => same("recordings left on the Mac", s.leftovers(), []));
     },
   },
+
+  "gemini-conversation": {
+    mode: "gemini",
+    async run(s, check) {
+      await s.connect();
+      const question = await s.voiceOf("明日の朝、公園に行こう");
+      await check("gemini-answer", async () => {
+        s.prepareAnswer({ delayMs: 500, reply: "公園、楽しみだね", emotion: "happy", head: "up" });
+        await s.hear(Buffer.concat([quiet(300), question]));
+        await s.expect("screen", "status: 聞いています");
+        await s.expect("screen", "status: 考えています", 15_000);
+        await s.expect("terminal", "スタックチャン: 公園、楽しみだね", 10_000);
+        await s.expect("screen", "status: タップして話す | bubble: 公園、楽しみだね | face: happy | head: 0,30 | sound: playing");
+        await s.expect("screen", "sound: finished", 10_000);
+        const told = s.spokenQuestions.at(-1)?.soundBytes ?? 0;
+        if (told < question.length) throw new Error(`Gemini heard ${told} of ${question.length} bytes`);
+      });
+      await check("gemini-typed", async () => {
+        s.prepareAnswer({ reply: "文字も読めるよ" });
+        s.type("読める？");
+        await s.expect("screen", "bubble: 文字も読めるよ");
+        same("the question", s.spokenQuestions.at(-1)?.text, "読める？");
+      });
+      await check("gemini-interrupt", async () => {
+        s.prepareAnswer({ reply: LONG });
+        s.type("長い話をして");
+        await s.expect("screen", `bubble: ${LONG}`, 10_000);
+        await s.expect("screen", "sound: playing");
+        s.prepareAnswer({ reply: "うん、行こうね" });
+        await s.hear(Buffer.concat([quiet(300), question]));
+        await s.expect("screen", "sound: stopped");
+        await s.expect("terminal", "スタックチャン: うん、行こうね", 15_000);
+      });
+      await check("gemini-silence", async () => {
+        const asked = s.spokenQuestions.length;
+        await s.hear(quiet(100));
+        await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 10_000);
+        await s.expect("screen", "status: タップして話す");
+        same("the questions to Gemini", s.spokenQuestions.length, asked);
+      });
+      await check("gemini-failure", async () => {
+        s.prepareAnswer({ status: 500 });
+        await s.hear(question);
+        await s.expect("terminal", "! Gemini との接続が切れました", 15_000);
+        await s.expect("screen", "status: タップして話す | bubble: ごめん、うまく考えられなかったよ");
+      });
+      await check("gemini-stop", async () => {
+        s.prepareAnswer({ reply: LONG });
+        s.type("長い話をして");
+        await s.expect("screen", `bubble: ${LONG}`, 10_000);
+        await s.expect("screen", "sound: playing");
+        s.type("/stop");
+        await s.expect("screen", "sound: stopped");
+      });
+    },
+  },
 };
 
 export type Result = { feature: string; checks: { id: string; ok: boolean; error?: string }[] };
