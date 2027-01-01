@@ -44,6 +44,29 @@ StackChan で Mac.Link を開くとつながります。ターミナルに次の
 
 プログラムから使うときは、`src/server.ts` の `startLinkServer` が返す `sendText`、`setFace`、`look`、`stopHead` を呼びます。
 
+## Claude と会話する
+
+ターミナルで話しかけると、Claude が返事を考え、吹き出し、表情、首の動きで答えます。最初に一度だけ、Claude API を使えるようにします。
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+`bun run start` の代わりに、次のコマンドで起動します（2つを同時には動かせません）。
+
+```bash
+bun run chat
+```
+
+ふつうの文字は Claude への発言になります。`/happy` や `/stop` などの命令もそのまま使え、返事を待っている間もすぐに動きます。
+
+- **料金:** 1回話しかけるごとに Claude API を1回呼び出し、Claude Console の組織に従量課金されます。使ったトークン数は返事の横に出ます。単価は [料金表](https://platform.claude.com/docs/en/about-claude/pricing) を確認してください。StackChan がつながっていないときは呼び出しません。
+- **送る内容:** 入力した文字、直近10回分のやり取り、`persona.md` の内容を Anthropic に送ります。タップや接続先の情報は送りません。会話は Mac に保存せず、終了すると忘れます。
+- **人格:** `persona.md` を書き換えて起動し直すと、話し方や性格が変わります。
+- **モデル:** 環境変数 `MAC_LINK_MODEL` で変えられます。既定のモデルは `src/claude.ts` にあります。
+
+安全のための判定で断られた発言は、API が別のモデルで自動的に答え直すことがあります。
+
 ## つながらないとき
 
 - Mac と StackChan が同じネットワークにいるか確認してください。StackChan が使うのは 2.4GHz の Wi-Fi です。来客用 Wi-Fi などでは、機器どうしの通信が禁止されていることがあります。

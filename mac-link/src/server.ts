@@ -120,6 +120,7 @@ export function startLinkServer(options: LinkServerOptions) {
 
   return {
     port: server.port,
+    isConnected: () => device !== null,
     sendText(text: string): SendResult {
       // The speech bubble has one line.
       const trimmed = text.replace(/\s+/g, " ").trim();
@@ -147,3 +148,5 @@ export function startLinkServer(options: LinkServerOptions) {
     stop: () => server.stop(true),
   };
 }
+
+export type LinkServer = ReturnType<typeof startLinkServer>;

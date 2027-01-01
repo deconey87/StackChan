@@ -9,17 +9,17 @@ export type Command =
   | { type: "invalid"; message: string };
 
 // Left and right are StackChan's own.
-const LOOK_PRESETS: Record<string, HeadPose> = {
+export const LOOK_PRESETS = {
   left: { yaw: -30, pitch: 0 },
   right: { yaw: 30, pitch: 0 },
   up: { yaw: 0, pitch: 30 },
   center: { yaw: 0, pitch: 0 },
-};
+} satisfies Record<string, HeadPose>;
 
 const LOOK_USAGE = `/look left、right、up、center、または /look <左右> <上下>（左右は-${HEAD_LIMITS.maxYaw}〜${HEAD_LIMITS.maxYaw}、上下は${HEAD_LIMITS.minPitch}〜${HEAD_LIMITS.maxPitch}の整数）`;
 
 export const HELP = `使える命令:
-  （文字だけ）        吹き出しに表示
+  （文字だけ）        吹き出しに表示（chat では話しかける）
   /${EMOTIONS.join(" /")}
                       表情を変える
   /look left|right|up|center
@@ -35,10 +35,8 @@ export function parseCommand(line: string): Command {
 
   const [name = "", ...args] = trimmed.slice(1).toLowerCase().split(/\s+/);
   if (name === "look") {
-    const preset = Object.hasOwn(LOOK_PRESETS, args[0] ?? "")
-      ? LOOK_PRESETS[args[0] as string]
-      : undefined;
-    if (preset && args.length === 1) return { type: "look", pose: preset };
+    const preset = Object.entries(LOOK_PRESETS).find(([key]) => key === args[0]);
+    if (preset && args.length === 1) return { type: "look", pose: preset[1] };
     if (args.length === 2 && args.every((arg) => /^[+-]?\d+$/.test(arg)))
       return {
         type: "look",
