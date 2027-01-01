@@ -21,14 +21,14 @@ function start(answer: (query: URLSearchParams) => Response) {
   return { queries, voices: createGeminiVoices({ apiKey: "key", url: `http://127.0.0.1:${server.port}` }) };
 }
 
-test("the cutest of all pages come first", async () => {
+test("the voices for friends come first, from all pages", async () => {
   const { queries, voices } = start((query) =>
     query.has("page_token")
-      ? Response.json({ voices: [{ id: "Cute", pitch: "high", persona: "Playful", description: "A youthful voice" }] })
+      ? Response.json({ voices: [{ id: "Peer", prompted: { pitch: "high", persona: ["Companion & Peer (Friend)"] } }] })
       : Response.json({ voices: [{ id: "Plain", gender: "female" }], next_page_token: "2" }),
   );
   expect(await voices.recommend()).toEqual([
-    { id: "Cute", about: "high pitch / Playful / A youthful voice" },
+    { id: "Peer", about: "high pitch / Companion & Peer (Friend)" },
     { id: "Plain", about: "female" },
   ]);
   const first = { type: "prebuilt", page_size: "1000", language_code: "ja-JP", pitch: "high" };
@@ -39,26 +39,6 @@ test("without Japanese voices, all high ones are offered", async () => {
   const { queries, voices } = start((query) => Response.json(query.has("language_code") ? {} : { voices: [{ id: "A" }] }));
   expect(await voices.recommend()).toHaveLength(1);
   expect(queries[1]).toEqual({ type: "prebuilt", page_size: "1000", pitch: "high" });
-});
-
-test("a search looks at everything that is known, and the list is read once", async () => {
-  const { queries, voices } = start((query) =>
-    Response.json({
-      voices: query.has("persona")
-        ? query.get("persona") === "calm" ? [{ id: "Filtered" }] : []
-        : [
-            { id: "Nested", prompted: { persona: ["Playful, Warm"], gender: "female" } },
-            { id: "Flat", description: "Warm" },
-            { id: "Filtered" },
-          ],
-    }),
-  );
-  expect(await voices.search("playful")).toEqual([{ id: "Nested", about: "female / Playful, Warm" }]);
-  expect((await voices.search("WARM")).map(({ id }) => id)).toEqual(["Nested", "Flat"]);
-  expect((await voices.search("calm")).map(({ id }) => id)).toEqual(["Filtered"]);
-  expect(await voices.search("robot")).toEqual([]);
-  expect(await voices.vocabulary()).toMatchObject({ total: 3, traits: ["Playful", "Warm"] });
-  expect(queries.filter((query) => !query.persona)).toHaveLength(1);
 });
 
 test("a refusal says why", async () => {

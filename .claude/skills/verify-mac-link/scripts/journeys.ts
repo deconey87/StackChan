@@ -374,12 +374,10 @@ export const journeys: Record<string, Journey> = {
         if (s.instructions.includes("なのだ")) throw new Error("Puck talks like ずんだもん");
       });
       await check("gemini-voices", async () => {
-        s.type("/voices robot");
-        await s.expect("terminal", "「robot」に合う Gemini の声がありません（全 2 種類）");
         s.type("/voices");
-        await s.expect("terminal", "  1. Cute: high pitch / A playful voice");
+        await s.expect("terminal", "  1. Peer: high pitch / Friend");
         s.type("/voice 1");
-        await s.expect("terminal", "声を Gemini の Cute にしました");
+        await s.expect("terminal", "声を Gemini の Peer にしました");
         await s.expect("terminal", "スタックチャン: ", 10_000);
       });
     },

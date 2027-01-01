@@ -6,9 +6,8 @@ export type GeminiVoice = { id: string; about: string };
 /** The documentation does not say where the traits of a preset are, so they are looked for at any depth. */
 type Listed = { id?: string; [field: string]: unknown };
 
-/** Google describes the voices in English. Cute ones tend to be described like this. */
-const CUTE =
-  /\b(cute|adorable|playful|youthful|young|child\w*|kid\w*|girl\w*|boy\w*|bubbly|cheer\w*|bright|sweet|perky|lively|energetic|upbeat|animated|cartoon\w*|anime|whimsical|innocent|excit\w*|light)\b/gi;
+/** Google lists what a voice is for, not how it feels. These uses suit a small robot best. */
+const FRIENDLY = /friend|sibling|gaming/i;
 
 function traitsOf(value: unknown, field: RegExp, isWanted = false): string[] {
   if (typeof value === "string") return isWanted && value ? [value] : [];
@@ -52,49 +51,15 @@ export function createGeminiVoices({ apiKey, url = DEFAULT_URL }: { apiKey: stri
     return found;
   }
 
-  /** The list rarely changes, and a search needs all of it. */
-  let all: Promise<Listed[]> | null = null;
-  function listAll() {
-    all ??= list({});
-    all.catch(() => (all = null));
-    return all;
-  }
-
-  const cuteness = (about: string) => new Set(about.toLowerCase().match(CUTE)).size;
-  const present = (listed: Listed[]): GeminiVoice[] =>
-    listed
-      .flatMap((voice) => (voice.id ? [{ id: voice.id, about: aboutOf(voice) }] : []))
-      .sort((a, b) => cuteness(b.about) - cuteness(a.about));
-
   return {
-    /** The high voices, the cutest first. */
+    /** The high voices, those for friends and games first. */
     async recommend(): Promise<GeminiVoice[]> {
-      const japanese = await list({ language_code: "ja-JP", pitch: "high" });
+      let listed = await list({ language_code: "ja-JP", pitch: "high" });
       // Every voice speaks Japanese, but those made for it sound more natural.
-      return present(japanese.length ? japanese : await list({ pitch: "high" }));
-    },
-    /** The voices that have all the words anywhere in what Google says about them, the cutest first. */
-    async search(words: string): Promise<GeminiVoice[]> {
-      // The search of Google leaves out the persona, which may be known only to its filter.
-      const [every, byPersona] = await Promise.all([listAll(), list({ persona: words }).catch(() => [])]);
-      const wanted = words.toLowerCase().split(/\s+/);
-      const ids = new Set(byPersona.map(({ id }) => id));
-      return present(
-        every.filter((voice) => {
-          const text = JSON.stringify(voice).toLowerCase();
-          return ids.has(voice.id) || wanted.every((word) => text.includes(word));
-        }),
-      );
-    },
-    /** What can be searched for: the traits that most voices have, and one voice as Google lists it. */
-    async vocabulary() {
-      const every = await listAll();
-      const counts = new Map<string, number>();
-      for (const voice of every)
-        for (const trait of traitsOf(voice, /^(persona|contexts?)$/).flatMap((each) => each.split(/\s*,\s*/)))
-          counts.set(trait, (counts.get(trait) ?? 0) + 1);
-      const traits = [...counts].sort((a, b) => b[1] - a[1]).map(([trait]) => trait);
-      return { total: every.length, traits, example: JSON.stringify(every[0]) };
+      if (!listed.length) listed = await list({ pitch: "high" });
+      return listed
+        .flatMap((voice) => (voice.id ? [{ id: voice.id, about: aboutOf(voice) }] : []))
+        .sort((a, b) => Number(FRIENDLY.test(b.about)) - Number(FRIENDLY.test(a.about)));
     },
   };
 }

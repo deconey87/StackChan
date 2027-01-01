@@ -12,7 +12,7 @@ In `bun run gemini`, Gemini itself hears the microphone of StackChan and answers
 - `gemini-stop`: `/stop` ends the voice.
 - `gemini-voicevox`: `/voice ずんだもん` lets VOICEVOX read what Gemini says.
 - `gemini-voice`: `/voice Puck` goes back to Gemini with another voice.
-- `gemini-voices`: `/voices` offers cute voices of Gemini, and `/voice 1` picks one by number.
+- `gemini-voices`: `/voices` offers high voices of Gemini, and `/voice 1` picks one by number.
 
 ## How to get to it (user POV)
 
