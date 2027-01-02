@@ -29,7 +29,9 @@ public:
     ~Microphone();
 
     // Waits for the speaker to be released first. Ignored while recording.
-    void start();
+    // A follow-up is a recording that the Mac began. finish() ends it as NoVoice
+    // when nobody has spoken yet.
+    void start(bool is_follow_up);
     void finish();
     void cancel();
     // Cancels and waits until the microphone is off.
@@ -49,6 +51,7 @@ private:
     std::atomic<State> _state{State::Off};
     std::atomic<Request> _request{Request::None};
     std::atomic<bool> _running{false};
+    std::atomic<bool> _is_follow_up{false};
     std::mutex _mutex;
     std::string _sound;
 

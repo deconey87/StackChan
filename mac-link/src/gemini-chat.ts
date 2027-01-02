@@ -34,7 +34,7 @@ const TONES: Record<string, string> = {
 let geminiVoice = process.env.MAC_LINK_GEMINI_VOICE || undefined;
 let style = process.env.MAC_LINK_GEMINI_STYLE || DEFAULT_STYLE;
 
-const { link, speaker } = startFromEnv({
+const { link, speaker, followUp } = startFromEnv({
   showAcks: false,
   listen: true,
   onEvent: (event) => talk.onEvent(event),
@@ -70,6 +70,7 @@ function show(outcome: TalkOutcome) {
       if (outcome.heard) console.log(`あなた（声）: ${outcome.heard}`);
       console.log(`スタックチャン: ${outcome.reply} ${details(outcome)}`);
       if (outcome.voiceError) console.log(`! VOICEVOX で声を作れませんでした: ${outcome.voiceError}`);
+      followUp.answered(outcome);
       if (!outcome.voiced && speaker.settings.on) console.log(NO_VOICE);
       break;
     case "silent":
@@ -81,6 +82,9 @@ function show(outcome: TalkOutcome) {
       break;
     case "failed":
       console.log(`! ${outcome.message}`);
+      break;
+    case "listening":
+      console.log("! 聞いている間は文字を送れません。終わってから、もう一度入力してください");
       break;
     case "not-connected":
       console.log(`! ${sendErrors["not-connected"]}（Gemini には送っていません）`);
@@ -96,6 +100,7 @@ function useVoicevox({ id, name }: VoicevoxStyle) {
 
 /** So that the new voice is heard at once. */
 function greet() {
+  followUp.pause();
   talk.tell("声の出し方を変えたよ。今の声で、短く元気にあいさつして。");
 }
 
@@ -203,10 +208,15 @@ for await (const line of console) {
   if (runVoiceCommand(line)) continue;
   const command = parseCommand(line);
   if (command.type === "text") {
-    if (command.text) talk.tell(command.text);
+    if (!command.text) continue;
+    followUp.pause();
+    talk.tell(command.text);
     continue;
   }
-  if (command.type === "stop") talk.cancel();
+  if (command.type === "stop") {
+    followUp.pause();
+    talk.cancel();
+  }
   runCommand(link, speaker, command);
 }
 talk.stop();

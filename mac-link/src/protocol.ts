@@ -2,11 +2,11 @@
 // firmware/main/apps/app_mac_link/mac_link_protocol.cpp.
 
 /**
- * Version 2 added face, head and stop, version 3 speech and
- * version 4 the microphone. Older firmware
- * still gets what it knows.
+ * Version 2 added face, head and stop, version 3 speech, version 4 the
+ * microphone and version 5 listening without a tap. Older firmware still gets
+ * what it knows.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MIN_PROTOCOL_VERSION = 1;
 export const DEFAULT_PORT = 8765;
 export const DEVICE_PATH = "/device";
@@ -59,6 +59,8 @@ export type ToDevice =
   | { type: "stop"; id: number }
   | { type: "audio_start"; id: number; volume: number }
   | { type: "audio_end"; id: number }
+  /** Starts the microphone as a tap does. */
+  | { type: "listen"; id: number }
   | { type: "pong" };
 
 const isCount = (value: unknown): value is number =>

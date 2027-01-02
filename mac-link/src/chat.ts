@@ -13,7 +13,7 @@ const ears = await createMacEars().catch((error: Error) => {
   console.log(`! 声の聞き取りを準備できませんでした。文字の入力は使えます（${error.message}）`);
   return null;
 });
-const { link, speaker } = startFromEnv({
+const { link, speaker, followUp } = startFromEnv({
   showAcks: false,
   listen: !!ears,
   onEvent: (event) => {
@@ -68,16 +68,18 @@ async function hear(ears: Ears, pcm: Uint8Array) {
   }
   if (!text) {
     console.log("! 言葉が聞き取れませんでした（Claude は呼び出していません）");
-    await speaker.say("ごめん、もう一度言ってくれる？");
+    followUp.askedAgain(await speaker.say("ごめん、もう一度言ってくれる？"));
     return;
   }
   console.log(`あなた（声）: ${text}`);
   const outcome = await ask(text);
-  if (outcome?.type !== "answered") await speaker.say("ごめん、うまく考えられなかったよ");
+  if (outcome?.type === "answered") followUp.answered(outcome);
+  else await speaker.say("ごめん、うまく考えられなかったよ");
 }
 
 for await (const line of console) {
   const command = parseCommand(line);
+  if (command.type === "stop" || (command.type === "text" && command.text)) followUp.pause();
   // Commands do not wait for an answer, so /stop works at any time.
   if (command.type !== "text") runCommand(link, speaker, command);
   else if (command.text) ask(command.text);

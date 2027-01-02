@@ -229,6 +229,11 @@ export class Session {
     this.tap();
   }
 
+  /** What the microphone hears when it goes on without a tap. */
+  prepareReply(pcm: Buffer) {
+    this.stackchan.prepareSound(pcm);
+  }
+
   /** A voice that says the text: the one of macOS, or the stand-in. */
   async voiceOf(text: string): Promise<Buffer> {
     if (!isMac) {

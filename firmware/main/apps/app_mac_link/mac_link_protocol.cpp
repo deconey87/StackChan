@@ -89,6 +89,10 @@ std::optional<Message> parse_message(std::string_view raw)
         message.type = Message::Type::AudioEnd;
         return message;
     }
+    if (type == "listen") {
+        message.type = Message::Type::Listen;
+        return message;
+    }
     return std::nullopt;
 }
 

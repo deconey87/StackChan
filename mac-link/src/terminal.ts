@@ -8,6 +8,7 @@ import {
   type SendResult,
   startLinkServer,
 } from "./server";
+import { createFollowUp } from "./follow-up";
 import { createSpeaker, type Speaker } from "./speaker";
 import { createSayVoice } from "./voice";
 
@@ -78,6 +79,7 @@ export function startFromEnv({
     on: process.env.MAC_LINK_VOICE !== "off",
     volume: numberFromEnv("MAC_LINK_VOLUME", 0, MAX_VOLUME) ?? DEFAULT_VOLUME,
   };
+  const followsUp = process.env.MAC_LINK_FOLLOW_UP !== "off";
   const voice = createSayVoice({
     name: process.env.MAC_LINK_VOICE_NAME || "Kyoko",
     rate: numberFromEnv("MAC_LINK_VOICE_RATE", 50, 500),
@@ -90,16 +92,21 @@ export function startFromEnv({
     onEvent: (event) => {
       const line = describe(event);
       if (line && (event.type !== "ack" || showAcks)) console.log(`← ${line}`);
+      followUp.onEvent(event);
       onEvent?.(event);
       if (event.type !== "connected") return;
       if (!link.canSpeak())
         console.log("! 本体のファームウェアが古いため、声は出ません（文字、表情、首は使えます）");
       else if (listen && !link.canListen())
         console.log("! 本体のファームウェアが古いため、声は聞き取れません（文字の入力は使えます）");
+      else if (listen && followsUp && !link.canFollowUp())
+        console.log("! 本体のファームウェアが古いため、話すたびに画面をタップしてください");
     },
   });
+  const followUp = createFollowUp(link, followsUp);
   console.log(`ポート ${link.port} で StackChan を待っています。`);
-  return { link, speaker: createSpeaker(link, voice, settings) };
+  if (listen && followsUp) console.log("返事のあとは、タップなしで続けて話せます。");
+  return { link, speaker: createSpeaker(link, voice, settings), followUp };
 }
 
 function report(result: SendResult & { voiced?: boolean }) {

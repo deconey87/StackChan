@@ -35,7 +35,7 @@ class VoiceDetector {
   private total = 0;
   private quiet = 0;
   private voice = 0;
-  private heard = false;
+  heard = false;
 
   add(chunk: Buffer): "listening" | "ended" | "no-voice" {
     const count = chunk.length / 2;
@@ -77,7 +77,7 @@ export class Device {
   private ws: WebSocket | null = null;
   private timer: Timer | null = null;
   private listen: Listen = "off";
-  private taps = 0;
+  taps = 0;
   private lastPing = 0;
   private lastScreen = "";
 
@@ -88,7 +88,7 @@ export class Device {
   private lastAudio = 0;
 
   private micId = 0;
-  private mic: { input: Buffer; at: number; started: number; detector: VoiceDetector; finish: boolean; cancel: boolean; announced: boolean } | null = null;
+  private mic: { input: Buffer; at: number; started: number; detector: VoiceDetector; finish: boolean; cancel: boolean; announced: boolean; isFollowUp: boolean } | null = null;
   private thinkingSince = 0;
   private nextSound: Buffer = Buffer.alloc(0);
 
@@ -154,7 +154,7 @@ export class Device {
     this.show();
   }
 
-  /** What the microphone hears after the next tap. Quiet follows it. */
+  /** What the microphone hears the next time it is on. Quiet follows it. */
   prepareSound(pcm: Buffer) {
     this.nextSound = pcm;
   }
@@ -163,14 +163,17 @@ export class Device {
     this.taps++;
     this.options.log?.({ action: "tap" });
     if (this.listen === "off") return this.send({ type: "tap", count: this.taps });
-    if (this.mic) this.mic.finish = true;
-    else if (this.listen === "ready") {
-      this.stopSound("stopped");
-      this.report();
-      this.mic = { input: this.nextSound, at: 0, started: Date.now(), detector: new VoiceDetector(), finish: false, cancel: false, announced: false };
-      this.nextSound = Buffer.alloc(0);
-      this.micId++;
-    }
+    if (this.mic) this.mic.finish ||= this.mic.announced;
+    else this.startListening(false);
+  }
+
+  private startListening(isFollowUp: boolean) {
+    if (this.mic || this.listen !== "ready") return;
+    this.stopSound("stopped");
+    this.report();
+    this.mic = { input: this.nextSound, at: 0, started: Date.now(), detector: new VoiceDetector(), finish: false, cancel: false, announced: false, isFollowUp };
+    this.nextSound = Buffer.alloc(0);
+    this.micId++;
   }
 
   private send(message: object) {
@@ -236,6 +239,9 @@ export class Device {
       this.screen.volume = clamp(m.volume, 0, 100);
       this.speeches.set(m.id, []);
       this.lastAudio = Date.now();
+    } else if (m.type === "listen" && isId && this.version >= 5) {
+      this.startListening(true);
+      this.send({ type: "ack", id: m.id });
     } else if (m.type === "audio_end" && isId) {
       if (m.id === this.speech.id) this.speech.ended = true;
     } else this.reject(raw);
@@ -318,7 +324,8 @@ export class Device {
     }
     if (result === "listening" && !mic.finish && !mic.cancel) return;
     this.mic = null;
-    if (!mic.cancel && result !== "no-voice") {
+    const isDeclined = mic.isFollowUp && !mic.detector.heard;
+    if (!mic.cancel && result !== "no-voice" && !isDeclined) {
       this.listen = "thinking";
       this.thinkingSince = now;
       this.send({ type: "mic_end", id: this.micId });

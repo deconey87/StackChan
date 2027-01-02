@@ -109,6 +109,7 @@ test("a question by voice gets a spoken reply, a face, a pose and a bubble", asy
     reply: "やあ、ボクだよ",
     usage: { input: 9, output: 5 },
     voiced: true,
+    speech: 7,
   });
   expect(sent).toEqual([
     "happy",
@@ -154,6 +155,8 @@ test("silence is never sent, and StackChan does not stay busy", async () => {
   expect(sent).toHaveLength(1);
   talk.onEvent({ type: "listening" });
   talk.onSound(silence);
+  talk.tell("文字");
+  expect(outcomes.at(-1)).toEqual({ type: "listening" });
   talk.onEvent({ type: "recording-cancelled", reason: "no-voice" });
   await until(() => received.length);
   expect(received.every((message) => message.setup)).toBe(true);

@@ -160,13 +160,14 @@ struct MacLinkClient::State {
             case Message::Type::AudioEnd:
                 player.buffer().end(message.id);
                 break;
+            case Message::Type::Listen:
             case Message::Type::Hello:
             case Message::Type::Pong:
                 break;
         }
     }
 
-    void listen_on_tap();
+    void start_listening(bool is_follow_up);
     void send_recording(local_network::AvatarSocket& socket);
     bool start_wifi();
     void run();
@@ -245,18 +246,17 @@ void MacLinkClient::State::run()
     player.stop();
 }
 
-void MacLinkClient::State::listen_on_tap()
+void MacLinkClient::State::start_listening(bool is_follow_up)
 {
-    if (mic_active) {
-        microphone.finish();
-    } else if (listen_state() == ListenState::Ready) {
-        // StackChan must not hear itself. The microphone waits for the speaker.
-        player.buffer().stop(SpeechBuffer::State::Stopped);
-        mic_active    = true;
-        mic_announced = false;
-        mic_id++;
-        microphone.start();
+    if (mic_active || listen_state() != ListenState::Ready) {
+        return;
     }
+    // StackChan must not hear itself. The microphone waits for the speaker.
+    player.buffer().stop(SpeechBuffer::State::Stopped);
+    mic_active    = true;
+    mic_announced = false;
+    mic_id++;
+    microphone.start(is_follow_up);
 }
 
 void MacLinkClient::State::send_recording(local_network::AvatarSocket& socket)
@@ -332,6 +332,9 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
                 set(message->listens ? ListenState::Ready : ListenState::Off);
             } else if (message->type != Message::Type::Pong && ready) {
                 apply(*message);
+                if (message->type == Message::Type::Listen) {
+                    start_listening(true);
+                }
                 mclog::tagInfo(_tag, "command received, id: {}", message->id);
                 // The reports about a speech stand in for its ack.
                 if (message->type == Message::Type::AudioStart) {
@@ -347,8 +350,13 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
             sent_taps = tap_count;
             if (listen_state() == ListenState::Off) {
                 socket.Send(make_tap(tap_count));
+            } else if (mic_active) {
+                // Before that, the user does not know that it is listening.
+                if (mic_announced) {
+                    microphone.finish();
+                }
             } else {
-                listen_on_tap();
+                start_listening(false);
             }
         }
         send_recording(socket);
