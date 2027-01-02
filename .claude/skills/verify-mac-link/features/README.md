@@ -32,6 +32,8 @@ One H1 with a paragraph, then `Sub-features`, `How to get to it (user POV)`, `Dr
 - [speech-output](./speech-output.md): the voice, its volume, stopping and replacing it.
 - [typed-conversation](./typed-conversation.md): typing to Claude in `bun run chat`.
 - [voice-conversation](./voice-conversation.md): talking to Claude after a tap.
+- [wake-word](./wake-word.md): starting with "Hi, StackChan" instead of a tap.
+- [wake-word-off](./wake-word-off.md): the same turned off in the settings.
 - [follow-up](./follow-up.md): going on with Claude without a tap.
 - [gemini-conversation](./gemini-conversation.md): talking to Gemini, which hears and speaks by itself.
 - [gemini-follow-up](./gemini-follow-up.md): going on with Gemini without a tap.

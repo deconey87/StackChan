@@ -33,6 +33,7 @@ struct Message {
     Type type;
     uint32_t version = 0;  // Hello
     bool listens     = false;  // Hello, the Mac wants the voice after a tap
+    bool wakes       = true;   // Hello, the Mac also wants it after the wake word
     uint32_t id      = 0;  // All but Hello and Pong
     std::string text;      // Text
     stackchan::avatar::Emotion emotion = stackchan::avatar::Emotion::Neutral;  // Face

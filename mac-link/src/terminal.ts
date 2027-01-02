@@ -80,6 +80,7 @@ export function startFromEnv({
     volume: numberFromEnv("MAC_LINK_VOLUME", 0, MAX_VOLUME) ?? DEFAULT_VOLUME,
   };
   const followsUp = process.env.MAC_LINK_FOLLOW_UP !== "off";
+  const wakes = process.env.MAC_LINK_WAKE_WORD !== "off";
   const voice = createSayVoice({
     name: process.env.MAC_LINK_VOICE_NAME || "Kyoko",
     rate: numberFromEnv("MAC_LINK_VOICE_RATE", 50, 500),
@@ -88,6 +89,7 @@ export function startFromEnv({
     token,
     port: Number(process.env.MAC_LINK_PORT ?? DEFAULT_PORT),
     listen,
+    wake: wakes,
     onSound,
     onEvent: (event) => {
       const line = describe(event);
@@ -105,6 +107,7 @@ export function startFromEnv({
   });
   const followUp = createFollowUp(link, followsUp);
   console.log(`ポート ${link.port} で StackChan を待っています。`);
+  if (listen && wakes) console.log("画面に「Hi, StackChan」と出ている間は、そう呼びかけても話せます。");
   if (listen && followsUp) console.log("返事のあとは、タップなしで続けて話せます。");
   return { link, speaker: createSpeaker(link, voice, settings), followUp };
 }

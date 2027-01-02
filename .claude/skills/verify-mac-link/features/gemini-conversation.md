@@ -20,7 +20,7 @@ In `bun run gemini`, Gemini itself hears the microphone of StackChan and answers
 
 ## Driving it with control.ts
 
-Preconditions: `$V launch gemini`, `$V connect`, and the screen shows `status: タップして話す`.
+Preconditions: `$V launch gemini`, `$V connect`, and the screen shows `status: 「Hi, StackChan」かタップ`.
 
 - **Speak.** `$V answer '{"reply":"公園、楽しみだね","emotion":"happy","head":"up"}'`, `$V hear "明日の朝、公園に行こう"`, then `$V expect screen "bubble: 公園、楽しみだね" 20`.
 - **Type.** `$V type "読める？"`, then `$V expect terminal "スタックチャン: "`.

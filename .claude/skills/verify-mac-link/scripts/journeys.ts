@@ -240,7 +240,7 @@ export const journeys: Record<string, Journey> = {
       await s.connect();
       const question = await s.voiceOf("明日の朝、公園に行こう");
       await check("talk-answer", async () => {
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
         s.prepareAnswer({ delayMs: 500, reply: "公園、楽しみだね", emotion: "happy", head: "up" });
         await s.hear(Buffer.concat([quiet(300), question]));
         await s.expect("screen", "status: 聞いています");
@@ -250,7 +250,7 @@ export const journeys: Record<string, Journey> = {
         await s.expect("terminal", "スタックチャン: 公園、楽しみだね", 10_000);
         const told = s.questions.at(-1)?.messages.at(-1)?.content ?? "";
         if (!told.includes("公園")) throw new Error(`Claude was told "${told}"`);
-        await s.expect("screen", "status: タップして話す | bubble: 公園、楽しみだね | face: happy | head: 0,30");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ | bubble: 公園、楽しみだね | face: happy | head: 0,30");
       });
       await check("talk-interrupt", async () => {
         s.prepareAnswer({ reply: LONG });
@@ -277,7 +277,7 @@ export const journeys: Record<string, Journey> = {
         const calls = s.questions.length;
         await s.hear(quiet(100));
         await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 10_000);
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
         same("the calls of Claude", s.questions.length, calls);
       });
       await check("talk-noise", async () => {
@@ -285,23 +285,67 @@ export const journeys: Record<string, Journey> = {
         await s.hear(knock());
         await s.expect("terminal", "! 言葉が聞き取れませんでした（Claude は呼び出していません）", 10_000);
         await s.expect("wire", "ごめん、もう一度言ってくれる？", 10_000);
-        await s.expect("screen", "status: タップして話す | bubble: ごめん、もう一度言ってくれる？");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ | bubble: ごめん、もう一度言ってくれる？");
         same("the calls of Claude", s.questions.length, calls);
       });
       await check("talk-failure", async () => {
         s.prepareAnswer({ status: 529 });
         await s.hear(question);
         await s.expect("screen", "bubble: ごめん、うまく考えられなかったよ", 15_000);
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
       });
       await check("talk-stop", async () => {
         await s.hear(question);
         await s.expect("screen", "status: 聞いています");
         s.type("/stop");
         await s.expect("terminal", "← 聞くのをやめました");
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
       });
       await check("talk-no-files", async () => same("recordings left on the Mac", s.leftovers(), []));
+    },
+  },
+
+  "wake-word": {
+    mode: "chat",
+    async run(s, check) {
+      await s.connect();
+      const question = await s.voiceOf("明日の朝、公園に行こう");
+      const more = await s.voiceOf("お弁当も持っていこう");
+      await check("wake-answer", async () => {
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
+        s.prepareAnswer({ reply: "公園、楽しみだね" });
+        await s.call(Buffer.concat([quiet(300), question]));
+        await s.expect("screen", "status: 聞いています");
+        s.prepareReply(Buffer.concat([quiet(300), more]));
+        await s.expect("terminal", "スタックチャン: 公園、楽しみだね", 15_000);
+        s.prepareAnswer({ reply: "いいね、作ろう" });
+        await s.expect("terminal", "スタックチャン: いいね、作ろう", 20_000);
+        same("taps and recordings", [s.stackchan.taps, s.stackchan.recordings.size], [0, 2]);
+      });
+      await check("wake-silence", async () => {
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ", 20_000);
+        const calls = s.questions.length;
+        await s.call(quiet(100));
+        await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 10_000);
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
+        same("the calls of Claude", s.questions.length, calls);
+      });
+    },
+  },
+
+  "wake-word-off": {
+    mode: "chat",
+    settings: { MAC_LINK_WAKE_WORD: "off" },
+    async run(s, check) {
+      await s.connect();
+      await check("wake-off", async () => {
+        await s.expect("screen", "status: タップして話す");
+        await s.call(quiet(100));
+        await Bun.sleep(300);
+        same("the recordings without the wake word", s.stackchan.recordings.size, 0);
+        await s.hear(await s.voiceOf("元気？"));
+        await s.expect("terminal", "あなた（声）: 元気", 15_000);
+      });
     },
   },
 
@@ -318,7 +362,7 @@ export const journeys: Record<string, Journey> = {
         await s.expect("terminal", "スタックチャン: 公園、楽しみだね", 15_000);
         s.prepareAnswer({ reply: "いいね、作ろう" });
         await s.expect("screen", "sound: playing");
-        same("the screen during the voice", s.stackchan.screen.status, "タップして話す");
+        same("the screen during the voice", s.stackchan.screen.status, "「Hi, StackChan」かタップ");
         await s.expect("screen", "status: 聞いています", 10_000);
         same("the voice when it listens", s.stackchan.screen.sound, "finished");
         await s.expect("terminal", "スタックチャン: いいね、作ろう", 15_000);
@@ -328,7 +372,7 @@ export const journeys: Record<string, Journey> = {
         await s.expect("screen", "status: 聞いています", 10_000);
         const calls = s.questions.length;
         await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 10_000);
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
         same("the calls of Claude", s.questions.length, calls);
       });
       await check("follow-decline", async () => {
@@ -338,7 +382,7 @@ export const journeys: Record<string, Journey> = {
         const calls = s.questions.length;
         s.tap();
         await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 1000);
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
         same("the calls of Claude", s.questions.length, calls);
       });
       await check("follow-stop", async () => {
@@ -446,7 +490,7 @@ export const journeys: Record<string, Journey> = {
         await s.expect("screen", "status: 聞いています");
         await s.expect("screen", "status: 考えています", 15_000);
         await s.expect("terminal", "スタックチャン: 公園、楽しみだね", 10_000);
-        await s.expect("screen", "status: タップして話す | bubble: 公園、楽しみだね | face: happy | head: 0,30 | sound: playing");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ | bubble: 公園、楽しみだね | face: happy | head: 0,30 | sound: playing");
         await s.expect("screen", "sound: finished", 10_000);
         const told = s.spokenQuestions.at(-1)?.soundBytes ?? 0;
         if (told < question.length) throw new Error(`Gemini heard ${told} of ${question.length} bytes`);
@@ -471,14 +515,14 @@ export const journeys: Record<string, Journey> = {
         const asked = s.spokenQuestions.length;
         await s.hear(quiet(100));
         await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 10_000);
-        await s.expect("screen", "status: タップして話す");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ");
         same("the questions to Gemini", s.spokenQuestions.length, asked);
       });
       await check("gemini-failure", async () => {
         s.prepareAnswer({ status: 500 });
         await s.hear(question);
         await s.expect("terminal", "! Gemini との接続が切れました", 15_000);
-        await s.expect("screen", "status: タップして話す | bubble: ごめん、うまく考えられなかったよ");
+        await s.expect("screen", "status: 「Hi, StackChan」かタップ | bubble: ごめん、うまく考えられなかったよ");
       });
       await check("gemini-stop", async () => {
         s.prepareAnswer({ reply: LONG });

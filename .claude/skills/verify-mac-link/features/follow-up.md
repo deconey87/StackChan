@@ -18,7 +18,7 @@ After an answer to a voice in `bun run chat`, StackChan listens again without a 
 
 ## Driving it with control.ts
 
-Preconditions: `$V launch chat`, `$V connect`, and the screen shows `status: タップして話す`.
+Preconditions: `$V launch chat`, `$V connect`, and the screen shows `status: 「Hi, StackChan」かタップ`.
 
 - **Go on.** `$V hear "明日の朝、公園に行こう"`, at once `$V reply "お弁当も持っていこう"`, then `$V expect screen "sound: playing" 20`, `$V expect screen "status: 聞いています" 20` and `$V expect terminal "あなた（声）: お弁当" 20`.
 - **Silence.** Leave out `reply`, then `$V expect terminal "← 声が聞こえなかったので、聞くのをやめました" 30`.

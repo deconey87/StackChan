@@ -15,11 +15,11 @@ After a tap on StackChan in `bun run chat`, the user speaks, the Mac writes it d
 
 ## How to get to it (user POV)
 
-- Tap the StackChan screen when it shows `タップして話す`, and speak.
+- Tap the StackChan screen when it shows `「Hi, StackChan」かタップ`, and speak.
 
 ## Driving it with control.ts
 
-Preconditions: `$V launch chat`, `$V connect`, and the screen shows `status: タップして話す`.
+Preconditions: `$V launch chat`, `$V connect`, and the screen shows `status: 「Hi, StackChan」かタップ`.
 
 - **Speak.** `$V answer '{"reply":"公園、楽しみだね","emotion":"happy","head":"up"}'`, `$V hear "明日の朝、公園に行こう"`, then `$V expect screen "status: 聞いています"`, `$V expect terminal "あなた（声）: " 30` and `$V expect screen "bubble: 公園、楽しみだね" 20`.
 - **Interrupt.** While `sound: playing`, `$V hear "ちょっと待って"`, then `$V expect screen "status: 聞いています"`.
@@ -33,7 +33,7 @@ Preconditions: `$V launch chat`, `$V connect`, and the screen shows `status: タ
 ## Gotchas
 
 - `run` sets `MAC_LINK_FOLLOW_UP=off` here. Listening without a tap has its own feature, and its 6 seconds of silence would slow each step.
-- A tap while StackChan is thinking does nothing. `hear` therefore waits for `タップして話す` first.
+- A tap while StackChan is thinking does nothing. `hear` therefore waits for `「Hi, StackChan」かタップ` first.
 - Silence takes 6 seconds and a pause 1.2 seconds, as in the firmware.
 - The microphone hears a clean voice without a room, a fan or StackChan's own motors. Understanding on the robot is worse.
 - The stand-in recognizes only the exact sound of `hear`, complete and in order. On a Mac the words may be spelled differently, so look for a word such as `公園`, not for the whole sentence.

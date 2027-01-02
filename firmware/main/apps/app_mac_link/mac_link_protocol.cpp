@@ -41,6 +41,7 @@ std::optional<Message> parse_message(std::string_view raw)
         message.type    = Message::Type::Hello;
         message.version = doc["v"].as<uint32_t>();
         message.listens = doc["listen"] | false;
+        message.wakes   = message.listens && (doc["wake"] | true);
         return message;
     }
     if (type == "pong") {
