@@ -34,6 +34,10 @@ public:
     // Takes one chunk of about 20 ms.
     Result add(const int16_t* samples, size_t count);
 
+    bool heard() const
+    {
+        return _heard;
+    }
     float noise() const
     {
         return _noise;

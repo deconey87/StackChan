@@ -54,8 +54,8 @@ int main()
         }
         {
             VoiceDetector detector(24000);
-            expect(feed(detector, noise, 1000, result) == 0, "waits" + name);
-            expect(feed(detector, 3000, 1000, result) == 0, "hears" + name);
+            expect(feed(detector, noise, 1000, result) == 0 && !detector.heard(), "waits" + name);
+            expect(feed(detector, 3000, 1000, result) == 0 && detector.heard(), "hears" + name);
             expect(feed(detector, noise, 800, result) == 0, "allows a pause" + name);
             expect(feed(detector, 3000, 1000, result) == 0, "hears more" + name);
             expect(feed(detector, noise, 5000, result) == VoiceDetector::QuietMs && result == Result::Ended,

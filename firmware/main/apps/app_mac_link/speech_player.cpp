@@ -124,8 +124,8 @@ void SpeechPlayer::run()
         GetHAL().writeSpeaker(sound);
         show_mouth(chunk.mouth);
 
-        // Nothing follows a stopped speech, and the microphone may be waiting.
-        const bool is_over = _quit || _buffer.status().state == SpeechBuffer::State::Stopped;
+        // Nothing follows, and the microphone may be waiting.
+        const bool is_over = _quit || _buffer.status().state != SpeechBuffer::State::Playing;
         if (silent_chunks >= (is_over ? LeadChunks : TailChunks)) {
             GetHAL().closeSpeaker();
             is_open       = false;

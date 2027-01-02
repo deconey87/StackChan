@@ -32,6 +32,7 @@ Preconditions: `$V launch chat`, `$V connect`, and the screen shows `status: タ
 
 ## Gotchas
 
+- `run` sets `MAC_LINK_FOLLOW_UP=off` here. Listening without a tap has its own feature, and its 6 seconds of silence would slow each step.
 - A tap while StackChan is thinking does nothing. `hear` therefore waits for `タップして話す` first.
 - Silence takes 6 seconds and a pause 1.2 seconds, as in the firmware.
 - The microphone hears a clean voice without a room, a fan or StackChan's own motors. Understanding on the robot is worse.

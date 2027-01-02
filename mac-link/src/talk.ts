@@ -20,12 +20,16 @@ export type TalkOutcome =
       /** With another voice: when Gemini's own voice, and the first words to read, were there. */
       steps?: { soundMs: number; wordsMs: number };
       voiced: boolean;
+      /** The id of the sound, unless there was none. */
+      speech?: number;
       /** Why the other voice could not read it. */
       voiceError?: string;
     }
   | { type: "silent"; heard: string }
   | { type: "unheard" }
   | { type: "failed"; message: string }
+  /** The text was dropped, because StackChan waits for a voice. */
+  | { type: "listening" }
   | { type: "not-connected" };
 
 type Link = Pick<
@@ -144,8 +148,9 @@ export function createTalk(
       const text = fitReply(reply) || "…";
       link.sendText(text);
       const report = () => {
+        const spoken = speech ?? undefined;
         endSpeech();
-        onOutcome({ type: "answered", heard, reply: text, usage, waitedMs, steps: reader ? steps : undefined, voiced, voiceError });
+        onOutcome({ type: "answered", heard, reply: text, usage, waitedMs, steps: reader ? steps : undefined, voiced, speech: spoken, voiceError });
       };
       if (!reader) return report();
       readOn(reader, true);
@@ -196,7 +201,7 @@ export function createTalk(
     },
     tell(text: string) {
       if (!link.isConnected()) return onOutcome({ type: "not-connected" });
-      if (quiet) return;
+      if (quiet) return onOutcome({ type: "listening" });
       readingStop.abort();
       gemini.cancel();
       reset();
@@ -213,7 +218,10 @@ export function createTalk(
     /** With a reader, it speaks in place of Gemini. */
     changeVoice(next: { reader: Voice | null; voice?: string; style?: string; tone?: string }) {
       const { reader: nextReader, ...voice } = next;
+      const waiting = quiet;
       this.cancel();
+      // The microphone is still on.
+      quiet = waiting;
       reader = nextReader;
       gemini.change(voice);
     },

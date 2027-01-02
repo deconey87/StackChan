@@ -23,7 +23,7 @@ enum class LinkState {
 
 enum class ListenState {
     Off,        // Taps are only reported
-    Ready,      // A tap starts the microphone
+    Ready,      // A tap or the Mac starts the microphone
     Listening,  // The microphone is on
     Thinking,   // The Mac works on an answer
 };

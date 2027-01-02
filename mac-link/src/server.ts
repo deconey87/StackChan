@@ -61,7 +61,8 @@ type Command =
   | { type: "text"; text: string }
   | { type: "face"; emotion: Emotion }
   | ({ type: "head" } & HeadPose)
-  | { type: "stop" };
+  | { type: "stop" }
+  | { type: "listen" };
 /** `waiting` is what the device has no room for yet. */
 type Speech = { id: number; waiting: Uint8Array; sent: number; played: number; ended: boolean };
 type Recording = { id: number; frames: Uint8Array[]; bytes: number; timer: Timer };
@@ -235,6 +236,7 @@ export function startLinkServer(options: LinkServerOptions) {
     port: server.port,
     isConnected: () => device !== null,
     canListen: () => device !== null && device.data.version >= 4,
+    canFollowUp: () => device !== null && device.data.version >= 5,
     /** The speaker stays off while the microphone is on. */
     canSpeak: () => device !== null && device.data.version >= 3 && !recording,
     /** Plays 16-bit mono PCM and replaces a speech in progress. */
@@ -269,6 +271,12 @@ export function startLinkServer(options: LinkServerOptions) {
         pitch <= maxPitch;
       if (!valid) return { ok: false, reason: "invalid" };
       return command({ type: "head", yaw, pitch });
+    },
+    /** Starts the microphone without a tap. */
+    listen(): SendResult {
+      if (device && device.data.version < 5) return { ok: false, reason: "old-firmware" };
+      if (recording) return { ok: false, reason: "listening" };
+      return command({ type: "listen" });
     },
     /** Stops the head and the speech. */
     halt: (): SendResult => command({ type: "stop" }),

@@ -33,4 +33,5 @@ Preconditions: `$V launch gemini`, `$V connect`, and the screen shows `status: ã
 
 ## Gotchas
 
+- `run` sets `MAC_LINK_FOLLOW_UP=off` here. Listening without a tap has its own feature, and its 6 seconds of silence would slow each step.
 - `scripts/gemini-api.ts` follows the documentation of Google. It proves nothing about the real model: not its Japanese, its speed, its memory, or whether it calls `express`. The same server plays VOICEVOX, so its sound is made up too.

@@ -63,8 +63,11 @@ int main()
     const auto audio_end = parse_message(R"({"type":"audio_end","id":11})");
     expect(audio_end && audio_end->type == Message::Type::AudioEnd && audio_end->id == 11, "audio end");
 
+    const auto listen = parse_message(R"({"type":"listen","id":12})");
+    expect(listen && listen->type == Message::Type::Listen && listen->id == 12, "listen");
+
     for (const char* raw :
-         {R"({"type":"audio_start","id":1})", R"({"type":"audio_start","volume":1})",
+         {R"({"type":"listen"})", R"({"type":"audio_start","id":1})", R"({"type":"audio_start","volume":1})",
           R"({"type":"audio_start","id":1,"volume":"1"})", R"({"type":"audio_end"})", R"({"type":"face","id":1})", R"({"type":"face","id":1,"emotion":"x"})", R"({"type":"face","emotion":"sad"})",
           R"({"type":"head","id":1,"yaw":1})", R"({"type":"head","id":1,"yaw":"1","pitch":1})",
           R"({"type":"head","id":1,"yaw":1.5,"pitch":1})", R"({"type":"head","id":1,"yaw":NaN,"pitch":1})",
@@ -88,7 +91,7 @@ int main()
     const std::string buffer = R"({"type":"pong"}garbage)";
     expect(parse_message(std::string_view(buffer).substr(0, 15)).has_value(), "length is respected");
 
-    expect(make_hello() == R"({"type":"hello","v":4})", "make hello");
+    expect(make_hello() == R"({"type":"hello","v":5})", "make hello");
     expect(make_ack(3) == R"({"type":"ack","id":3})", "make ack");
     expect(make_tap(2) == R"({"type":"tap","count":2})", "make tap");
     expect(make_audio({6, SpeechBuffer::State::Playing, 960}) ==

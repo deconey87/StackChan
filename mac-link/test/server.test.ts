@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { parseCommand } from "../src/commands";
-import { DEVICE_PATH, parseFromDevice, SPEECH_WINDOW_BYTES } from "../src/protocol";
+import { DEVICE_PATH, PROTOCOL_VERSION, parseFromDevice, SPEECH_WINDOW_BYTES } from "../src/protocol";
 import { type LinkEvent, startLinkServer } from "../src/server";
 import { setLine } from "../src/setup";
 
@@ -110,7 +110,7 @@ test("broken messages are ignored and the link survives", async () => {
 test("another protocol version is closed", async () => {
   const { url } = start();
   const device = await connect(url);
-  device.send({ type: "hello", v: 5 });
+  device.send({ type: "hello", v: PROTOCOL_VERSION + 1 });
   expect(await device.closed).toBe(1002);
 });
 
@@ -275,6 +275,24 @@ test("older firmware is not asked to listen", async () => {
   await connectReady(url, 3);
   expect(link.canListen()).toBe(false);
   expect(link.canSpeak()).toBe(true);
+});
+
+test("the Mac can start the microphone of firmware that knows how", async () => {
+  const { link, events, url } = start(true);
+  expect(link.listen()).toEqual({ ok: false, reason: "not-connected" });
+  await connectReady(url, 4, true);
+  await events.next();
+  expect(link.canFollowUp()).toBe(false);
+  expect(link.listen()).toEqual({ ok: false, reason: "old-firmware" });
+
+  const device = await connectReady(url, 5, true);
+  expect(link.canFollowUp()).toBe(true);
+  expect(link.listen()).toEqual({ ok: true, id: 1 });
+  expect(await device.messages.next()).toEqual({ type: "listen", id: 1 });
+  device.send({ type: "mic_start", id: 1 });
+  expect(await events.next()).toEqual({ type: "connected" });
+  expect(await events.next()).toEqual({ type: "listening" });
+  expect(link.listen()).toEqual({ ok: false, reason: "listening" });
 });
 
 test("parseCommand reads lines typed in the terminal", () => {

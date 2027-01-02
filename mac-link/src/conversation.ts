@@ -7,7 +7,7 @@ import type { SayResult, Speaker } from "./speaker";
 const MAX_TURNS = 10;
 
 export type Outcome =
-  | { type: "answered"; reply: string; usage: Usage; undelivered?: SendError; voiced?: boolean }
+  | { type: "answered"; reply: string; usage: Usage; undelivered?: SendError; voiced?: boolean; speech?: number }
   | { type: "failed"; message: string; usage?: Usage }
   | { type: "not-connected" };
 
@@ -50,6 +50,7 @@ export function createConversation(brain: Brain, link: Link, say: Speaker["say"]
       usage: thought.usage,
       undelivered: failed && !failed.ok ? failed.reason : undefined,
       voiced: said.voiced,
+      speech: said.speech,
     };
   }
 

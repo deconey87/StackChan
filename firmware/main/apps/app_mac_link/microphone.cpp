@@ -27,14 +27,15 @@ Microphone::~Microphone()
     stop();
 }
 
-void Microphone::start()
+void Microphone::start(bool is_follow_up)
 {
     if (_running.exchange(true)) {
         return;
     }
     take();
-    _request = Request::None;
-    _state   = State::Opening;
+    _is_follow_up = is_follow_up;
+    _request      = Request::None;
+    _state        = State::Opening;
     // Above the UI, so that drawing does not lose sound.
     if (xTaskCreate(
             [](void* self) {
@@ -125,7 +126,8 @@ Microphone::State Microphone::record()
     if (_request == Request::Cancel) {
         return State::Cancelled;
     }
-    return result == VoiceDetector::Result::NoVoice ? State::NoVoice : State::Ended;
+    const bool is_declined = _is_follow_up && !detector.heard();
+    return result == VoiceDetector::Result::NoVoice || is_declined ? State::NoVoice : State::Ended;
 }
 
 }  // namespace mac_link

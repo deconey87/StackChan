@@ -17,7 +17,7 @@
 // mic_start and mic_end, both as described in speech_buffer.h. The Mac side is mac-link/src/protocol.ts.
 namespace mac_link {
 
-constexpr uint32_t ProtocolVersion = 4;
+constexpr uint32_t ProtocolVersion = 5;
 // 100 characters of up to 4 UTF-8 bytes.
 constexpr size_t MaxTextBytes    = 400;
 constexpr size_t MaxMessageBytes = 1024;
@@ -29,7 +29,7 @@ constexpr int MinPitch = 0;
 constexpr int MaxPitch = 45;
 
 struct Message {
-    enum class Type { Hello, Text, Face, Head, Stop, AudioStart, AudioEnd, Pong };
+    enum class Type { Hello, Text, Face, Head, Stop, AudioStart, AudioEnd, Listen, Pong };
     Type type;
     uint32_t version = 0;  // Hello
     bool listens     = false;  // Hello, the Mac wants the voice after a tap

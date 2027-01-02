@@ -1,8 +1,11 @@
 import type { LinkServer, SendResult } from "./server";
 import type { Voice } from "./voice";
 
-/** `voiced` is false when only the bubble was sent though a voice was wanted. */
-export type SayResult = SendResult & { voiced?: boolean };
+/**
+ * `voiced` is false when only the bubble was sent though a voice was wanted.
+ * `speech` is the id of the sound.
+ */
+export type SayResult = SendResult & { voiced?: boolean; speech?: number };
 
 type Link = Pick<LinkServer, "canSpeak" | "sendText" | "sendSpeech">;
 
@@ -21,7 +24,8 @@ export function createSpeaker(link: Link, voice: Voice, settings: { on: boolean;
     }
     const shown = link.sendText(text);
     if (!shown.ok || signal.aborted) return shown;
-    return { ...shown, voiced: !!sound?.length && link.sendSpeech(sound, settings.volume).ok };
+    const spoken = sound?.length ? link.sendSpeech(sound, settings.volume) : null;
+    return spoken?.ok ? { ...shown, voiced: true, speech: spoken.id } : { ...shown, voiced: false };
   }
 
   return {

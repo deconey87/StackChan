@@ -235,6 +235,7 @@ export const journeys: Record<string, Journey> = {
 
   "voice-conversation": {
     mode: "chat",
+    settings: { MAC_LINK_FOLLOW_UP: "off" },
     async run(s, check) {
       await s.connect();
       const question = await s.voiceOf("明日の朝、公園に行こう");
@@ -304,8 +305,138 @@ export const journeys: Record<string, Journey> = {
     },
   },
 
+  "follow-up": {
+    mode: "chat",
+    async run(s, check) {
+      await s.connect();
+      const question = await s.voiceOf("明日の朝、公園に行こう");
+      const more = await s.voiceOf("お弁当も持っていこう");
+      await check("follow-answer", async () => {
+        s.prepareAnswer({ reply: "公園、楽しみだね" });
+        await s.hear(Buffer.concat([quiet(300), question]));
+        s.prepareReply(Buffer.concat([quiet(300), more]));
+        await s.expect("terminal", "スタックチャン: 公園、楽しみだね", 15_000);
+        s.prepareAnswer({ reply: "いいね、作ろう" });
+        await s.expect("screen", "sound: playing");
+        same("the screen during the voice", s.stackchan.screen.status, "タップして話す");
+        await s.expect("screen", "status: 聞いています", 10_000);
+        same("the voice when it listens", s.stackchan.screen.sound, "finished");
+        await s.expect("terminal", "スタックチャン: いいね、作ろう", 15_000);
+        same("taps and recordings", [s.stackchan.taps, s.stackchan.recordings.size], [1, 2]);
+      });
+      await check("follow-silence", async () => {
+        await s.expect("screen", "status: 聞いています", 10_000);
+        const calls = s.questions.length;
+        await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 10_000);
+        await s.expect("screen", "status: タップして話す");
+        same("the calls of Claude", s.questions.length, calls);
+      });
+      await check("follow-decline", async () => {
+        await s.hear(question);
+        await s.expect("terminal", "スタックチャン: ", 15_000);
+        await s.expect("screen", "status: 聞いています", 10_000);
+        const calls = s.questions.length;
+        s.tap();
+        await s.expect("terminal", "← 声が聞こえなかったので、聞くのをやめました", 1000);
+        await s.expect("screen", "status: タップして話す");
+        same("the calls of Claude", s.questions.length, calls);
+      });
+      await check("follow-stop", async () => {
+        s.prepareAnswer({ reply: LONG });
+        await s.hear(question);
+        await s.expect("screen", `bubble: ${LONG}`, 15_000);
+        await s.expect("screen", "sound: playing");
+        const recordings = s.stackchan.recordings.size;
+        s.type("/stop");
+        await s.expect("screen", "sound: stopped");
+        await Bun.sleep(300);
+        same("the recordings after /stop", s.stackchan.recordings.size, recordings);
+      });
+      await check("follow-again", async () => {
+        await s.hear(knock());
+        s.prepareReply(knock());
+        await s.expect("wire", "ごめん、もう一度言ってくれる？", 10_000);
+        await s.expect("screen", "status: 聞いています", 10_000);
+        const recordings = s.stackchan.recordings.size;
+        await s.expect("screen", "status: 考えています", 10_000);
+        await s.expect("screen", "sound: playing", 10_000);
+        await s.expect("screen", "sound: finished", 10_000);
+        await Bun.sleep(300);
+        same("the recordings after the second noise", s.stackchan.recordings.size, recordings);
+      });
+      await check("follow-typed", async () => {
+        const recordings = s.stackchan.recordings.size;
+        s.type("元気？");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
+        await s.expect("screen", "sound: playing");
+        await s.expect("screen", "sound: finished", 10_000);
+        await Bun.sleep(300);
+        same("the recordings after a typed question", s.stackchan.recordings.size, recordings);
+      });
+      await check("follow-old", async () => {
+        await s.connect({ version: 4 });
+        await s.expect("terminal", "! 本体のファームウェアが古いため、話すたびに画面をタップしてください");
+        await s.hear(question);
+        await s.expect("terminal", "スタックチャン: ", 15_000);
+        await s.expect("screen", "sound: playing");
+        await s.expect("screen", "sound: finished", 10_000);
+        await Bun.sleep(300);
+        same("the recordings of old firmware", s.stackchan.recordings.size, 1);
+      });
+    },
+  },
+
+  "gemini-follow-up": {
+    mode: "gemini",
+    async run(s, check) {
+      await s.connect();
+      const question = await s.voiceOf("明日の朝、公園に行こう");
+      const followsUp = async () => {
+        const asked = s.spokenQuestions.length;
+        await s.hear(Buffer.concat([quiet(300), question]));
+        s.prepareReply(Buffer.concat([quiet(300), question]));
+        await s.expect("terminal", "スタックチャン: ", 15_000);
+        await s.expect("screen", "status: 聞いています", 10_000);
+        await until("a second question", () => s.spokenQuestions.length === asked + 2, 10_000);
+        await until("the microphone without a voice", () => s.read("terminal").includes("← 声が聞こえなかったので"), 20_000);
+      };
+      await check("gemini-follow-answer", followsUp);
+      await check("gemini-follow-typed", async () => {
+        await s.hear(question);
+        await s.expect("screen", "sound: playing", 15_000);
+        const recordings = s.stackchan.recordings.size;
+        s.prepareAnswer({ delayMs: 2500, reply: "文字も読めるよ" });
+        s.type("読める？");
+        await s.expect("terminal", "スタックチャン: 文字も読めるよ", 10_000);
+        await s.expect("screen", "sound: finished", 10_000);
+        await Bun.sleep(300);
+        same("the recordings after a typed question", s.stackchan.recordings.size, recordings);
+      });
+      await check("gemini-follow-voicevox", async () => {
+        const recordings = s.stackchan.recordings.size;
+        s.type("/voice ずんだもん");
+        await s.expect("terminal", "スタックチャン: ", 10_000);
+        await s.expect("screen", "sound: finished", 10_000);
+        await Bun.sleep(300);
+        same("the recordings after a greeting", s.stackchan.recordings.size, recordings);
+        await followsUp();
+      });
+      await check("gemini-follow-voice-change", async () => {
+        await s.hear(question);
+        await s.expect("terminal", "スタックチャン: ", 15_000);
+        await s.expect("screen", "status: 聞いています", 10_000);
+        s.type("/voice Puck");
+        await s.expect("terminal", "! 聞いている間は文字を送れません");
+        await s.expect("terminal", "← 声が聞こえなかったので", 10_000);
+        await s.hear(question);
+        await s.expect("terminal", "スタックチャン: ", 15_000);
+      });
+    },
+  },
+
   "gemini-conversation": {
     mode: "gemini",
+    settings: { MAC_LINK_FOLLOW_UP: "off" },
     async run(s, check) {
       await s.connect();
       const question = await s.voiceOf("明日の朝、公園に行こう");

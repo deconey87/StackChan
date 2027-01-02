@@ -70,6 +70,7 @@ $V answer '{"status":529}'                                    # or its next erro
 $V hear "明日の朝、公園に行こう"                                  # tap and speak
 $V hear --silence                                             # tap and say nothing
 $V hear --knock                                               # tap and make a noise
+$V reply "お弁当も持っていこう"                                   # speak the next time it listens without a tap
 ```
 
 `expect` and `show` know three places:
