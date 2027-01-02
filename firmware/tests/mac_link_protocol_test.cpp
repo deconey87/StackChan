@@ -30,10 +30,12 @@ std::string text_message(const std::string& text)
 int main()
 {
     const auto hello = parse_message(R"({"type":"hello","v":4})");
-    expect(hello && hello->type == Message::Type::Hello && hello->version == 4 && !hello->listens, "hello");
+    expect(hello && hello->type == Message::Type::Hello && hello->version == 4 && !hello->listens && !hello->wakes, "hello");
 
     const auto listens = parse_message(R"({"type":"hello","v":4,"listen":true})");
-    expect(listens && listens->listens, "hello of a Mac that listens");
+    expect(listens && listens->listens && listens->wakes, "hello of a Mac that listens");
+    const auto no_wake = parse_message(R"({"type":"hello","v":5,"listen":true,"wake":false})");
+    expect(no_wake && no_wake->listens && !no_wake->wakes, "hello without the wake word");
 
     const auto text = parse_message(text_message("こんにちは"));
     expect(text && text->type == Message::Type::Text && text->id == 7 && text->text == "こんにちは", "text");

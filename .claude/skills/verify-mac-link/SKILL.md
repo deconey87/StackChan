@@ -68,6 +68,7 @@ Only with `launch chat`:
 $V answer '{"reply":"やあ","emotion":"happy","head":"left"}'   # Claude's next answer
 $V answer '{"status":529}'                                    # or its next error
 $V hear "明日の朝、公園に行こう"                                  # tap and speak
+$V call "明日の朝、公園に行こう"                                  # say "Hi, StackChan" and speak
 $V hear --silence                                             # tap and say nothing
 $V hear --knock                                               # tap and make a noise
 $V reply "お弁当も持っていこう"                                   # speak the next time it listens without a tap

@@ -15,7 +15,7 @@ The same as [follow-up](./follow-up.md) in `bun run gemini`, where the sound of 
 
 ## Driving it with control.ts
 
-Preconditions: `$V launch gemini`, `$V connect`, and the screen shows `status: タップして話す`.
+Preconditions: `$V launch gemini`, `$V connect`, and the screen shows `status: 「Hi, StackChan」かタップ`.
 
 - **Go on.** As in [follow-up](./follow-up.md), then look for two `question` lines in `gemini.jsonl`.
 - **VOICEVOX.** `$V type "/voice ずんだもん"`, wait for the greeting, and go on as above.

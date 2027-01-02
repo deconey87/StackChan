@@ -152,7 +152,7 @@ void AppMacLink::onRunning()
     LvglLockGuard lock;
 
     update_idle(snapshot);
-    if (snapshot.state != _shown_state || snapshot.listen != _shown_listen) {
+    if (snapshot.state != _shown_state || snapshot.listen != _shown_listen || snapshot.wakes != _shown_wakes) {
         if (_shown_state == LinkState::Connected && snapshot.state != LinkState::Connected) {
             GetStackChan().motion().stop();
         }
@@ -160,7 +160,7 @@ void AppMacLink::onRunning()
         if (snapshot.listen == ListenState::Listening) {
             _speech_duration_ms = 1;
         }
-        show_state(snapshot.state, snapshot.listen);
+        show_state(snapshot.state, snapshot.listen, snapshot.wakes);
     }
     if (snapshot.text_revision != _shown_text_revision) {
         _shown_text_revision = snapshot.text_revision;
@@ -233,7 +233,7 @@ void AppMacLink::build_view()
     _status->setRadius(12);
     _status->setPadding(2, 2, 12, 12);
     _status->align(LV_ALIGN_TOP_MID, 0, 6);
-    show_state(LinkState::WifiConnecting, ListenState::Off);
+    show_state(LinkState::WifiConnecting, ListenState::Off, false);
 
     auto& stackchan = GetStackChan();
     stackchan.attachAvatar(std::move(avatar));
@@ -246,11 +246,12 @@ void AppMacLink::build_view()
     _idle_expression_modifier_id = -1;
 }
 
-void AppMacLink::show_state(LinkState state, ListenState listen)
+void AppMacLink::show_state(LinkState state, ListenState listen, bool wakes)
 {
     _shown_state  = state;
     _shown_listen = listen;
-    // Nobody should miss that the microphone is on.
+    _shown_wakes  = wakes;
+    // Nobody should miss that the Mac hears them.
     _status->setBgColor(lv_color_hex(0xD92D20));
     _status->setBgOpa(listen == ListenState::Listening ? LV_OPA_COVER : LV_OPA_TRANSP);
     _status->setTextFont(listen == ListenState::Off ? &lv_font_montserrat_16 : _text_font->font());
@@ -261,7 +262,7 @@ void AppMacLink::show_state(LinkState state, ListenState listen)
             break;
         case ListenState::Ready:
             _status->setTextColor(lv_color_hex(state_color(state)));
-            _status->setText("タップして話す");
+            _status->setText(wakes ? "「Hi, StackChan」かタップ" : "タップして話す");
             break;
         case ListenState::Listening:
             _status->setTextColor(lv_color_hex(0xFFFFFF));

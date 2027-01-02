@@ -224,9 +224,21 @@ export class Session {
 
   /** Waits for its turn, taps the screen and lets the microphone hear the sound. */
   async hear(pcm: Buffer) {
-    await this.expect("screen", "status: タップして話す", 20_000);
+    await this.ready();
     this.stackchan.prepareSound(pcm);
     this.tap();
+  }
+
+  /** The same with the wake word instead of the tap. */
+  async call(pcm: Buffer) {
+    await this.ready();
+    this.stackchan.prepareSound(pcm);
+    this.act();
+    this.stackchan.call();
+  }
+
+  private async ready() {
+    await until("StackChan to be ready", () => this.exited() || /^status: (「Hi, StackChan」か)?タップ/.test(this.screenText()), 20_000);
   }
 
   /** What the microphone hears when it goes on without a tap. */

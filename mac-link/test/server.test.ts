@@ -27,13 +27,14 @@ function queue<T>() {
   };
 }
 
-function start(listen = false) {
+function start(listen = false, wake?: boolean) {
   const events = queue<LinkEvent>();
   const link = startLinkServer({
     token: TOKEN,
     port: 0,
     hostname: "127.0.0.1",
     listen,
+    wake,
     onEvent: events.push,
   });
   cleanups.push(link.stop);
@@ -268,6 +269,13 @@ test("a recording that is too long or cut off is dropped", async () => {
   expect(await events.next()).toEqual({ type: "disconnected" });
   await connectReady(url, 4, true);
   expect(link.canSpeak()).toBe(true);
+});
+
+test("the wake word can be turned off", async () => {
+  const { url } = start(true, false);
+  const device = await connect(url);
+  device.send({ type: "hello", v: 5 });
+  expect(await device.messages.next()).toEqual({ type: "hello", v: 5, listen: true, wake: false });
 });
 
 test("older firmware is not asked to listen", async () => {

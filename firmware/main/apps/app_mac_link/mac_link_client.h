@@ -23,8 +23,8 @@ enum class LinkState {
 
 enum class ListenState {
     Off,        // Taps are only reported
-    Ready,      // A tap or the Mac starts the microphone
-    Listening,  // The microphone is on
+    Ready,      // A tap, the Mac or the wake word starts a recording
+    Listening,  // The microphone records
     Thinking,   // The Mac works on an answer
 };
 
@@ -38,6 +38,7 @@ struct HeadCommand {
 struct Snapshot {
     LinkState state    = LinkState::WifiConnecting;
     ListenState listen = ListenState::Off;
+    bool wakes         = false;  // By the wake word, while Ready
     std::string text;
     uint32_t text_revision = 0;
     stackchan::avatar::Emotion emotion = stackchan::avatar::Emotion::Neutral;

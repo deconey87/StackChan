@@ -51,8 +51,11 @@ export type FromDevice =
   | { type: "ping" };
 
 export type ToDevice =
-  /** With `listen`, a tap starts the microphone instead of being reported. */
-  | { type: "hello"; v: number; listen?: true }
+  /**
+   * With `listen`, a tap or the wake word starts a recording instead of being
+   * reported. `wake` turns the wake word off. Older firmware ignores it.
+   */
+  | { type: "hello"; v: number; listen?: true; wake?: false }
   | { type: "text"; id: number; text: string }
   | { type: "face"; id: number; emotion: Emotion }
   | ({ type: "head"; id: number } & HeadPose)

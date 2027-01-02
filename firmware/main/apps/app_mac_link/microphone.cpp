@@ -11,7 +11,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <utility>
-#include <vector>
 
 namespace mac_link {
 
@@ -29,20 +28,42 @@ Microphone::~Microphone()
 
 void Microphone::start(bool is_follow_up)
 {
-    if (_running.exchange(true)) {
-        return;
+    _is_follow_up = is_follow_up;
+    _waits        = false;
+    open();
+}
+
+void Microphone::wait_for_wake_word()
+{
+    _is_follow_up = false;
+    _waits        = true;
+    open();
+}
+
+void Microphone::begin(bool is_follow_up)
+{
+    _is_follow_up = is_follow_up;
+    _request      = Request::Begin;
+}
+
+void Microphone::open()
+{
+    // The last task reports its result a moment before it ends.
+    while (_running) {
+        vTaskDelay(pdMS_TO_TICKS(5));
     }
     take();
-    _is_follow_up = is_follow_up;
-    _request      = Request::None;
-    _state        = State::Opening;
-    // Above the UI, so that drawing does not lose sound.
+    _request = Request::None;
+    _state   = State::Opening;
+    _running = true;
+    // Above the UI, so that drawing does not lose sound. The wake word needs a
+    // larger stack.
     if (xTaskCreate(
             [](void* self) {
                 static_cast<Microphone*>(self)->run();
                 vTaskDelete(nullptr);
             },
-            "mac_mic", 4096, this, 5, nullptr) != pdPASS) {
+            "mac_mic", _waits ? 8192 : 4096, this, 5, nullptr) != pdPASS) {
         mclog::tagError(_tag, "no memory for the microphone");
         _state   = State::Failed;
         _running = false;
@@ -51,8 +72,9 @@ void Microphone::start(bool is_follow_up)
 
 void Microphone::finish()
 {
-    auto none = Request::None;
-    _request.compare_exchange_strong(none, Request::Finish);
+    if (_request != Request::Cancel) {
+        _request = Request::Finish;
+    }
 }
 
 void Microphone::cancel()
@@ -94,20 +116,46 @@ void Microphone::run()
     _running = false;
 }
 
+Microphone::State Microphone::wait(std::vector<int16_t>& chunk)
+{
+    _wake_word.reset();
+    _state = State::Waiting;
+    while (_request == Request::None) {
+        if (!GetHAL().readMicrophone(chunk)) {
+            return State::Failed;
+        }
+        if (_wake_word.hears(chunk)) {
+            mclog::tagInfo(_tag, "heard the wake word");
+            return State::Listening;
+        }
+    }
+    return _request == Request::Cancel ? State::Cancelled : State::Listening;
+}
+
 Microphone::State Microphone::record()
 {
     std::vector<int16_t> chunk(ChunkSamples);
     // The first moments hold the noise of switching on.
     for (size_t i = 0; i < SettleChunks; i++) {
+        if (_request == Request::Cancel) {
+            return State::Cancelled;
+        }
         if (!GetHAL().readMicrophone(chunk)) {
             return State::Failed;
+        }
+    }
+    if (_waits) {
+        const auto result = wait(chunk);
+        if (result != State::Listening) {
+            return result;
         }
     }
     _state = State::Listening;
 
     VoiceDetector detector(SpeechSampleRate);
     auto result = VoiceDetector::Result::Listening;
-    while (result == VoiceDetector::Result::Listening && _request == Request::None) {
+    const auto is_ending = [this] { return _request == Request::Finish || _request == Request::Cancel; };
+    while (result == VoiceDetector::Result::Listening && !is_ending()) {
         if (!GetHAL().readMicrophone(chunk)) {
             return State::Failed;
         }

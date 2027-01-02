@@ -7,6 +7,7 @@
 #include "mac_link_protocol.h"
 #include "microphone.h"
 #include "speech_player.h"
+#include "wake_word.h"
 #include <hal/hal.h>
 #include <hal/utils/local_network/avatar_socket.h>
 #include <mooncake_log.h>
@@ -39,6 +40,7 @@ static constexpr uint32_t AudioTimeoutMs     = 5000;
 static constexpr size_t MicFrameBytes        = 1920;
 // The Mac answers every recording, unless something went wrong there.
 static constexpr uint32_t ThinkingTimeoutMs  = 90000;
+static constexpr uint32_t WakeWordRetryMs    = 1000;
 
 struct Incoming {
     std::string data;
@@ -53,8 +55,11 @@ struct MacLinkClient::State {
     size_t inbox_audio_bytes = 0;
     SpeechPlayer player;
     // Only the client task uses these.
-    Microphone microphone;
+    WakeWord wake_word;
+    Microphone microphone{wake_word};
     uint32_t mic_id           = 0;
+    bool mic_waiting          = false;  // For the wake word. Never together with mic_active.
+    uint32_t mic_waiting_since = 0;
     bool mic_active           = false;
     bool mic_announced        = false;
     uint32_t thinking_since   = 0;
@@ -77,6 +82,12 @@ struct MacLinkClient::State {
     {
         std::lock_guard<std::mutex> lock(mutex);
         snapshot.listen = listen;
+    }
+
+    void set_wakes(bool wakes)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        snapshot.wakes = wakes;
     }
 
     ListenState listen_state() const
@@ -168,6 +179,9 @@ struct MacLinkClient::State {
     }
 
     void start_listening(bool is_follow_up);
+    void update_wake_word();
+    void stop_microphone();
+    void begin_recording();
     void send_recording(local_network::AvatarSocket& socket);
     bool start_wifi();
     void run();
@@ -230,8 +244,7 @@ void MacLinkClient::State::run()
             socket.OnData([this](const char* data, size_t len, bool binary) { receive(data, len, binary); });
             if (socket.Connect(CONFIG_STACKCHAN_MAC_LINK_URL)) {
                 was_connected = serve(socket);
-                microphone.stop();
-                mic_active = false;
+                stop_microphone();
                 set(ListenState::Off);
                 player.buffer().stop(SpeechBuffer::State::Stopped);
             }
@@ -248,15 +261,71 @@ void MacLinkClient::State::run()
 
 void MacLinkClient::State::start_listening(bool is_follow_up)
 {
+    // The wake word may have been faster.
+    update_wake_word();
     if (mic_active || listen_state() != ListenState::Ready) {
         return;
     }
     // StackChan must not hear itself. The microphone waits for the speaker.
     player.buffer().stop(SpeechBuffer::State::Stopped);
+    if (std::exchange(mic_waiting, false)) {
+        microphone.begin(is_follow_up);
+    } else {
+        microphone.start(is_follow_up);
+    }
+    begin_recording();
+}
+
+void MacLinkClient::State::begin_recording()
+{
     mic_active    = true;
     mic_announced = false;
     mic_id++;
-    microphone.start(is_follow_up);
+}
+
+void MacLinkClient::State::stop_microphone()
+{
+    microphone.stop();
+    mic_active  = false;
+    mic_waiting = false;
+}
+
+// Keeps the microphone waiting for the wake word whenever nothing else needs it
+// or the speaker.
+void MacLinkClient::State::update_wake_word()
+{
+    const uint32_t now = GetHAL().millis();
+    if (mic_waiting) {
+        switch (microphone.state()) {
+            case Microphone::State::Opening:
+            case Microphone::State::Waiting:
+                return;
+            case Microphone::State::Off:
+            case Microphone::State::Cancelled:
+            case Microphone::State::Failed:
+                mic_waiting = false;
+                return;
+            case Microphone::State::Listening:
+            case Microphone::State::Ended:
+            case Microphone::State::NoVoice:
+                mic_waiting = false;
+                begin_recording();
+                return;
+        }
+    }
+    const bool is_speaking = player.buffer().status().state == SpeechBuffer::State::Playing;
+    if (mic_active || is_speaking || now - mic_waiting_since < WakeWordRetryMs) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!snapshot.wakes || snapshot.listen != ListenState::Ready) {
+            return;
+        }
+    }
+    mic_waiting       = true;
+    mic_waiting_since = now;
+    microphone.wait_for_wake_word();
 }
 
 void MacLinkClient::State::send_recording(local_network::AvatarSocket& socket)
@@ -265,7 +334,7 @@ void MacLinkClient::State::send_recording(local_network::AvatarSocket& socket)
         return;
     }
     const auto mic = microphone.state();
-    if (mic == Microphone::State::Opening) {
+    if (mic == Microphone::State::Opening || mic == Microphone::State::Waiting) {
         return;
     }
     if (!mic_announced) {
@@ -330,7 +399,12 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
                 sent_taps = taps;
                 set(LinkState::Connected);
                 set(message->listens ? ListenState::Ready : ListenState::Off);
+                set_wakes(message->wakes && wake_word.load());
             } else if (message->type != Message::Type::Pong && ready) {
+                // The speaker and the microphone cannot be on together.
+                if (message->type == Message::Type::AudioStart && mic_waiting) {
+                    stop_microphone();
+                }
                 apply(*message);
                 if (message->type == Message::Type::Listen) {
                     start_listening(true);
@@ -359,6 +433,7 @@ bool MacLinkClient::State::serve(local_network::AvatarSocket& socket)
                 start_listening(false);
             }
         }
+        update_wake_word();
         send_recording(socket);
 
         const uint32_t now = GetHAL().millis();

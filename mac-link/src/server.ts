@@ -50,6 +50,8 @@ export type LinkServerOptions = {
   hostname?: string;
   /** Asks the device to record after a tap. */
   listen?: boolean;
+  /** Also after the wake word, which the device recognizes itself. On unless it is false. */
+  wake?: boolean;
   onEvent?: (event: LinkEvent) => void;
   /** Gets the recording piece by piece, before the event with all of it. */
   onSound?: (pcm: Uint8Array) => void;
@@ -190,7 +192,12 @@ export function startLinkServer(options: LinkServerOptions) {
           endRecording();
           previous?.close(1000, "replaced");
           const listen = options.listen && message.v >= 4;
-          send(ws, { type: "hello", v: message.v, ...(listen && { listen }) });
+          send(ws, {
+            type: "hello",
+            v: message.v,
+            ...(listen && { listen }),
+            ...(listen && options.wake === false && { wake: false }),
+          });
           emit({ type: "connected" });
           return;
         }

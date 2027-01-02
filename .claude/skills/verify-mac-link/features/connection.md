@@ -31,5 +31,5 @@ Preconditions: `$V launch start`. Setup has already run as part of it.
 
 - Setup runs in the scratch copy. It does not read or change the user's `mac-link/.env` or `firmware/sdkconfig.defaults.local`.
 - The simulated device takes the token and the path from those files, but not the host and the port: `<name>.local` and 8765 need a real network and the user's port.
-- With `launch chat` the connected screen shows `タップして話す` instead of `Connected`.
+- With `launch chat` the connected screen shows `「Hi, StackChan」かタップ` instead of `Connected`.
 - The firmware retries on its own after 2 to 15 seconds. Here you reconnect with `$V connect`.

@@ -17,6 +17,7 @@ control.ts disconnect                   close it
 control.ts type "<line>"                type a line into the terminal of mac-link
 control.ts tap                          tap the screen
 control.ts hear "<text>"                tap, then say the text into the microphone
+control.ts call "<text>"                say the wake word, then the text
 control.ts hear --silence | --knock     tap, then say nothing | make a noise
 control.ts reply "<text>"               say the text the next time it listens without a tap
 control.ts answer '<json>'              decide the next answer of Claude:
@@ -157,6 +158,9 @@ async function act(session: Session, verb: string, args: string[]): Promise<stri
         first === "--silence" ? quiet(100) : first === "--knock" ? knock() : Buffer.concat([quiet(300), await session.voiceOf(first)]),
       );
       return `tapped, and the microphone hears: ${first}`;
+    case "call":
+      await session.call(Buffer.concat([quiet(300), await session.voiceOf(first)]));
+      return `called, and the microphone hears: ${first}`;
     case "reply":
       session.prepareReply(Buffer.concat([quiet(300), await session.voiceOf(first)]));
       return `the microphone will hear: ${first}`;

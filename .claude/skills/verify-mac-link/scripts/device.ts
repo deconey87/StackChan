@@ -23,8 +23,9 @@ export type Screen = {
   volume: number | null;
 };
 
-const STATUS: Record<Exclude<Listen, "off">, string> = {
+const STATUS: Record<Exclude<Listen, "off"> | "waking", string> = {
   ready: "タップして話す",
+  waking: "「Hi, StackChan」かタップ",
   listening: "聞いています",
   thinking: "考えています",
 };
@@ -77,6 +78,8 @@ export class Device {
   private ws: WebSocket | null = null;
   private timer: Timer | null = null;
   private listen: Listen = "off";
+  /** Whether the wake word starts a recording too. */
+  private wakes = false;
   taps = 0;
   private lastPing = 0;
   private lastScreen = "";
@@ -167,6 +170,15 @@ export class Device {
     else this.startListening(false);
   }
 
+  /**
+   * Somebody says the wake word. Recognizing it is up to the robot. This is only
+   * what follows, and when the microphone waits for it at all.
+   */
+  call() {
+    this.options.log?.({ action: "call" });
+    if (this.wakes && this.speech.state !== "playing") this.startListening(false);
+  }
+
   private startListening(isFollowUp: boolean) {
     if (this.mic || this.listen !== "ready") return;
     this.stopSound("stopped");
@@ -186,7 +198,7 @@ export class Device {
   private show() {
     const { screen } = this;
     if (this.timer)
-      screen.status = this.listen === "off" ? "Connected" : STATUS[this.listen];
+      screen.status = this.listen === "off" ? "Connected" : STATUS[this.listen === "ready" && this.wakes ? "waking" : this.listen];
     screen.sound = this.speech.state;
     const now = JSON.stringify(screen);
     if (now === this.lastScreen) return;
@@ -213,6 +225,8 @@ export class Device {
     if (!fits) this.reject(raw);
     else if (m.type === "hello" && m.v === this.version) {
       this.listen = m.listen === true ? "ready" : "off";
+      // Version 5 from before the wake word is not simulated.
+      this.wakes = this.version >= 5 && m.listen === true && m.wake !== false;
     } else if (m.type === "pong") return m.type;
     else if (m.type === "text" && isId && m.text && Buffer.byteLength(m.text) <= firmware.maxTextBytes) {
       this.screen.bubble = m.text;
